@@ -46,6 +46,10 @@ main{max-width:28rem}h1{font-size:1.5rem}
     } catch (error) {
       // A browser can restrict local storage.
     }
+    if (!location.hash) {
+      location.replace('./qt/');
+      return;
+    }
   }
 
   const token = tokenFrom(location.hash);

@@ -1,0 +1,168 @@
+(() => {
+  'use strict';
+
+  // SETUP.md 4단계에서 배포한 웹 앱의 /exec 주소를 따옴표 안에 넣으세요.
+  const QT_API_URL = '';
+  if (!/^https:\/\/script\.google\.com\/(?:a\/macros\/[^/]+|macros)\/s\/[\w-]+\/exec$/.test(QT_API_URL)) return;
+
+  const home = document.getElementById('home');
+  const readingBody = document.getElementById('reading-body');
+  if (!home || !readingBody) return;
+
+  const NAME_KEY = 'maeil-seonggyeong:qt-name';
+  const NAME_PATTERN = /^[\p{L}][\p{L}\p{M} .·'’\-]{0,39}$/u;
+  let name = '';
+  try {
+    const saved = localStorage.getItem(NAME_KEY);
+    if (saved && NAME_PATTERN.test(saved)) name = saved;
+  } catch (error) {
+    // 저장이 제한된 브라우저에서도 이 페이지가 열린 동안은 사용할 수 있습니다.
+  }
+  let busy = false;
+  let version = 0;
+
+  const style = document.createElement('style');
+  style.textContent = `
+    .qt-online-panel{margin:1.5rem 0;padding:1rem;border:1px solid var(--line,#d9e1d6);border-radius:.75rem}
+    .qt-online-panel [role=status]{margin:.25rem 0;color:var(--muted,#485951)}
+    .qt-online-panel button,.qt-online-dialog button{font:inherit;cursor:pointer}
+    .qt-online-panel button:disabled{opacity:.65;cursor:default}
+    .qt-online-secondary{margin-left:.65rem;border:0;background:none;text-decoration:underline;color:inherit}
+    .qt-online-dialog{width:min(27rem,calc(100% - 2rem));padding:1.25rem;border:1px solid #d9e1d6;border-radius:.85rem;color:#17382d}
+    .qt-online-dialog::backdrop{background:rgba(15,35,28,.6)}
+    .qt-online-dialog input{display:block;box-sizing:border-box;width:100%;padding:.65rem .8rem;font:inherit;border:1px solid #829d8d;border-radius:.45rem}
+    .qt-online-dialog [role=alert]{color:#922e24}
+  `;
+  document.head.append(style);
+
+  const dialog = document.createElement('dialog');
+  dialog.className = 'qt-online-dialog';
+  dialog.setAttribute('aria-labelledby', 'qt-online-name-title');
+  dialog.innerHTML = `
+    <h2 id="qt-online-name-title">이름을 입력해 주세요</h2>
+    <p>큐티 완료를 누르면 이름과 완료 시각이 비공개 기록표에 남습니다. 홈페이지에는 전체 인원수만 표시됩니다.</p>
+    <form>
+      <label for="qt-online-name">이름</label>
+      <input id="qt-online-name" autocomplete="name" maxlength="40" required>
+      <p role="alert"></p>
+      <button class="button" type="submit">이름 저장</button>
+      <button class="qt-online-secondary" type="button">취소</button>
+    </form>
+  `;
+  document.body.append(dialog);
+  const input = dialog.querySelector('input');
+  const nameError = dialog.querySelector('[role="alert"]');
+  const cancel = dialog.querySelector('button[type="button"]');
+
+  function askName() {
+    nameError.textContent = '';
+    input.value = name;
+    cancel.hidden = !name;
+    if (!dialog.open) dialog.showModal();
+    input.focus();
+  }
+
+  dialog.addEventListener('cancel', event => { if (!name) event.preventDefault(); });
+  cancel.addEventListener('click', () => dialog.close());
+  dialog.querySelector('form').addEventListener('submit', event => {
+    event.preventDefault();
+    const candidate = input.value.normalize('NFC').trim().replace(/\s+/g, ' ');
+    if (!NAME_PATTERN.test(candidate)) {
+      nameError.textContent = '이름을 다시 확인해 주세요.';
+      return;
+    }
+    name = candidate;
+    try {
+      localStorage.setItem(NAME_KEY, name);
+    } catch (error) {
+      setStatus('이 브라우저에서는 다음 방문까지 이름을 저장할 수 없습니다.');
+    }
+    dialog.close();
+  });
+
+  function makePanel() {
+    const panel = document.createElement('section');
+    panel.className = 'qt-online-panel';
+    panel.setAttribute('aria-label', '큐티 완료');
+    panel.innerHTML = `
+      <p><strong data-qt-count>오늘 완료 인원을 확인 중입니다.</strong></p>
+      <button class="button" type="button" data-qt-complete>큐티 완료</button>
+      <button class="qt-online-secondary" type="button" data-qt-name>이름 변경</button>
+      <p role="status"></p>
+    `;
+    panel.querySelector('[data-qt-complete]').addEventListener('click', complete);
+    panel.querySelector('[data-qt-name]').addEventListener('click', askName);
+    return panel;
+  }
+
+  const panels = [makePanel(), makePanel()];
+  const archive = document.getElementById('archive');
+  if (archive) archive.before(panels[0]);
+  else home.append(panels[0]);
+  readingBody.after(panels[1]);
+
+  function setStatus(message) {
+    panels.forEach(panel => { panel.querySelector('[role="status"]').textContent = message; });
+  }
+
+  function displayCount(count) {
+    const message = count === null ? '오늘 완료 인원을 불러오지 못했습니다.' : '오늘 ' + count + '명 큐티 완료';
+    panels.forEach(panel => { panel.querySelector('[data-qt-count]').textContent = message; });
+  }
+
+  async function request(url, options) {
+    const response = await fetch(url, {
+      credentials: 'omit',
+      redirect: 'follow',
+      signal: AbortSignal.timeout(15000),
+      ...options,
+    });
+    if (!response.ok) throw new Error('request_failed');
+    const result = await response.json();
+    if (!result.ok) throw new Error(result.error || 'request_failed');
+    if (!Number.isSafeInteger(result.count) || result.count < 0) throw new Error('invalid_count');
+    return result;
+  }
+
+  async function refreshCount() {
+    const id = ++version;
+    try {
+      const count = new URL(QT_API_URL);
+      count.searchParams.set('_', String(Date.now()));
+      const result = await request(count);
+      if (id === version) displayCount(result.count);
+    } catch (error) {
+      if (id === version) displayCount(null);
+    }
+  }
+
+  async function complete() {
+    if (!name) {
+      askName();
+      return;
+    }
+    if (busy) return;
+    busy = true;
+    ++version;
+    panels.forEach(panel => { panel.querySelector('[data-qt-complete]').disabled = true; });
+    setStatus('완료를 기록 중입니다.');
+    try {
+      const result = await request(QT_API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain' },
+        body: JSON.stringify({ name }),
+      });
+      displayCount(result.count);
+      setStatus(result.duplicate ? '오늘은 이미 완료했습니다.' : '오늘 큐티를 완료했습니다.');
+    } catch (error) {
+      setStatus(error.message === 'invalid_name' ? '이름을 다시 확인해 주세요.' : '완료 기록을 확인하지 못했습니다. 다시 눌러 주세요.');
+      refreshCount();
+    } finally {
+      busy = false;
+      panels.forEach(panel => { panel.querySelector('[data-qt-complete]').disabled = false; });
+    }
+  }
+
+  refreshCount();
+  if (!name) askName();
+})();

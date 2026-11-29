@@ -28,6 +28,9 @@ main{max-width:28rem}h1{font-size:1.5rem}
     document.open();
     document.write(page.replaceAll('__ACCESS_KEY__',token));
     document.close();
+    const qt = document.createElement('script');
+    qt.src = './qt-check.js';
+    document.body.append(qt);
   } catch {
     message.textContent='내용을 열 수 없습니다. 전달받은 링크의 전체 주소를 확인해 주세요.';
   }

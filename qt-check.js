@@ -2,7 +2,7 @@
   'use strict';
 
   // SETUP.md 4단계에서 배포한 웹 앱의 /exec 주소를 따옴표 안에 넣으세요.
-  const QT_API_URL = '';
+  const QT_API_URL = 'https://script.google.com/macros/s/AKfycbwjFwdd5sZvRuqQXiQr3mEGUryqPjYY4HvzaUauZBXeWE-7vnoerypoVEjec_HklJKy/exec';
   if (!/^https:\/\/script\.google\.com\/(?:a\/macros\/[^/]+|macros)\/s\/[\w-]+\/exec$/.test(QT_API_URL)) return;
 
   const home = document.getElementById('home');

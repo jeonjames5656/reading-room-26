@@ -15,6 +15,12 @@
 <meta property="og:url" content="https://jeonjames5656.github.io/reading-room-26/">
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">
+<link rel="manifest" href="./manifest.json" data-pwa-head>
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" data-pwa-head>
+<meta name="theme-color" content="#17382d" data-pwa-head>
+<meta name="apple-mobile-web-app-capable" content="yes" data-pwa-head>
+<meta name="apple-mobile-web-app-status-bar-style" content="default" data-pwa-head>
+<meta name="apple-mobile-web-app-title" content="매일성경" data-pwa-head>
 <style>
 body{display:grid;place-content:center;min-height:95vh;margin:0;padding:0 1.5rem;background:#f7f7f0;color:#152c24;font:1rem/1.7 system-ui,sans-serif;box-sizing:border-box}
 main{max-width:28rem}h1{font-size:1.5rem}
@@ -23,8 +29,27 @@ main{max-width:28rem}h1{font-size:1.5rem}
 <body><main><h1>공유 링크로 열어 주세요</h1><p id="message">전달받은 링크의 전체 주소를 열면 내용을 볼 수 있습니다.</p></main>
 <script>
 (async()=>{
-  const token=location.hash.slice(1).split('/')[0];
-  if(!/^[A-Za-z0-9_-]{43}$/.test(token)) return;
+  const lastLinkKey = 'reading-room-26:last-opened-fragment';
+  const tokenFrom = hash => hash.slice(1).split('/')[0];
+  const validToken = token => /^[A-Za-z0-9_-]{43}$/.test(token);
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+
+  const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  if (standalone && !location.hash) {
+    try {
+      const saved = localStorage.getItem(lastLinkKey);
+      if (saved && saved.startsWith('#') && validToken(tokenFrom(saved))) {
+        history.replaceState(history.state, '', saved);
+      }
+    } catch (error) {
+      // A browser can restrict local storage.
+    }
+  }
+
+  const token = tokenFrom(location.hash);
+  if (!validToken(token)) return;
   const bytes=(value)=>Uint8Array.from(atob(value.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
   const message=document.getElementById('message');
   message.textContent='내용을 불러오는 중입니다.';
@@ -34,9 +59,23 @@ main{max-width:28rem}h1{font-size:1.5rem}
     const clear=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes('u1xSHDE5Z303TU3O')},key,sealed);
     const stream=new Blob([clear]).stream().pipeThrough(new DecompressionStream('gzip'));
     const page=await new Response(stream).text();
+    const pwaHead = Array.from(document.querySelectorAll('[data-pwa-head]'), tag => tag.outerHTML).join('\n');
+    const html = page.replaceAll('__ACCESS_KEY__', token)
+      .replace(/<\/head>/i, () => pwaHead + '\n</head>');
+    const rememberLink = () => {
+      if (tokenFrom(location.hash) !== token) return;
+      try {
+        localStorage.setItem(lastLinkKey, location.hash);
+      } catch (error) {
+        // The shared link still works when storage is unavailable.
+      }
+    };
+
     document.open();
-    document.write(page.replaceAll('__ACCESS_KEY__',token));
+    document.write(html);
     document.close();
+    rememberLink();
+    window.addEventListener('hashchange', rememberLink);
     const qt = document.createElement('script');
     qt.src = './qt-check.js';
     document.body.append(qt);

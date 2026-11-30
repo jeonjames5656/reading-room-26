@@ -1,9 +1,9 @@
 const CACHE_PREFIX = 'reading-room-26-static-';
-const CACHE_NAME = CACHE_PREFIX + 'v3';
+const CACHE_NAME = CACHE_PREFIX + 'v4';
 const BASE = new URL(self.registration.scope);
 const INDEX_URL = new URL('./index.html', BASE).href;
 const QT_SCRIPT = new URL('./qt-check.js', BASE);
-const FRESH_QT_SCRIPT = new URL('?v=c63e407', QT_SCRIPT).href;
+const FRESH_QT_SCRIPT = new URL('?v=89495a4', QT_SCRIPT).href;
 
 const REQUIRED_FILES = ['./qt-check.js', './manifest.json'].map(path => new URL(path, BASE).href);
 const STATIC_URLS = new Set([

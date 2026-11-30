@@ -3,9 +3,25 @@
 
   // SETUP.md 4단계에서 배포한 웹 앱의 /exec 주소를 따옴표 안에 넣으세요.
   const QT_API_URL = 'https://script.google.com/macros/s/AKfycbwjFwdd5sZvRuqQXiQr3mEGUryqPjYY4HvzaUauZBXeWE-7vnoerypoVEjec_HklJKy/exec';
-  if (!/^https:\/\/script\.google\.com\/(?:a\/macros\/[^/]+|macros)\/s\/[\w-]+\/exec$/.test(QT_API_URL)) return;
 
   const home = document.getElementById('home');
+
+  if (home) {
+    const guide = document.createElement('section');
+    guide.className = 'section card';
+    guide.setAttribute('aria-labelledby', 'qt-install-title');
+    guide.innerHTML = `
+      <h2 id="qt-install-title">홈 화면에 설치 안내</h2>
+      <ul>
+        <li><strong>안드로이드</strong> 크롬에서 열고 메뉴 → ‘앱 설치’</li>
+        <li><strong>아이폰</strong> 사파리에서 열고 공유 버튼 → ‘홈 화면에 추가’</li>
+      </ul>
+    `;
+    home.insertBefore(guide, home.querySelector('#archive'));
+  }
+
+  if (!/^https:\/\/script\.google\.com\/(?:a\/macros\/[^/]+|macros)\/s\/[\w-]+\/exec$/.test(QT_API_URL)) return;
+
   const readingBody = document.getElementById('reading-body');
   if (!home || !readingBody) return;
 

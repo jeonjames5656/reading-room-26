@@ -35,19 +35,40 @@
       #reading-body .qt-reading-section-heading {
         margin: 2rem 0 1rem;
         padding: .6rem .85rem;
-        border-inline-start: .25rem solid #387259;
+        border-inline-start: .25rem solid var(--qt-section-accent, #387259);
         border-radius: .25rem;
-        background: #edf4ee;
+        background: var(--qt-section-background, #edf4ee);
         color: #17382d;
         font-family: "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
         font-size: clamp(1.1rem, 3vw, 1.35rem);
         font-weight: 800;
         line-height: 1.4;
       }
+      #reading-body [data-qt-section="flow"] {
+        --qt-section-background: #edf5d9;
+        --qt-section-accent: #628536;
+      }
+      #reading-body [data-qt-section="passage"] {
+        --qt-section-background: #e7f2fc;
+        --qt-section-accent: #326eaa;
+      }
+      #reading-body [data-qt-section="commentary"] {
+        --qt-section-background: #fff3db;
+        --qt-section-accent: #9c6b21;
+      }
+      #reading-body [data-qt-section="questions"] {
+        --qt-section-background: #f0e8f9;
+        --qt-section-accent: #7852a0;
+      }
     `;
     document.head.append(readerStyle);
 
-    const sectionNames = new Set(['말씀의 흐름', '본문', '해설', '질문']);
+    const sectionNames = new Map([
+      ['말씀의 흐름', 'flow'],
+      ['본문', 'passage'],
+      ['해설', 'commentary'],
+      ['질문', 'questions'],
+    ]);
     const headingText = heading => heading.textContent.replace(/^[📖💡]\s*/u, '').trim();
     function labelReadingSections() {
       const children = Array.from(readingBody.children);
@@ -61,14 +82,17 @@
           const label = document.createElement('h2');
           label.textContent = '말씀의 흐름';
           label.className = 'qt-reading-section-heading';
+          label.dataset.qtSection = 'flow';
           flowList.before(label);
         }
       }
 
       for (const heading of headings) {
         const label = headingText(heading);
-        if (sectionNames.has(label)) {
+        const section = sectionNames.get(label);
+        if (section) {
           heading.classList.add('qt-reading-section-heading');
+          heading.dataset.qtSection = section;
           if (heading.textContent !== label) heading.textContent = label;
         } else if (heading === children[0] && label === readingTitle.textContent.trim()) {
           heading.hidden = true;

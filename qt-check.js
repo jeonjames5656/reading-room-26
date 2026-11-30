@@ -73,6 +73,24 @@
     function labelReadingSections() {
       const children = Array.from(readingBody.children);
       const headings = children.filter(node => /^H[2-5]$/.test(node.tagName));
+      const oldCheck = headings.find(heading =>
+        headingText(heading).replace(/\s+/g, '') === '아래링크클릭(큐티체크하기!)');
+      if (oldCheck) {
+        const divider = oldCheck.previousElementSibling;
+        if (divider?.tagName === 'HR') divider.remove();
+        for (const paragraph of children.slice(children.indexOf(oldCheck) + 1)) {
+          if (paragraph.tagName !== 'P') break;
+          const link = paragraph.querySelector('a');
+          const isOldNote = paragraph.textContent.startsWith('입력할 때 확대가 되는 부분이 있습니다.');
+          const isOldLink = link?.getAttribute('href') === 'https://qtqt.my.canva.site/dahoxzfhsb8'
+            || (link?.textContent.trim() === '노션으로 보기'
+              && link.getAttribute('href')?.startsWith('https://summer-krypton-716.notion.site/'));
+          if (!isOldNote && !isOldLink) break;
+          paragraph.remove();
+        }
+        oldCheck.remove();
+      }
+
       const bodyHeading = headings.find(heading => headingText(heading) === '본문');
       const flowHeading = headings.find(heading => headingText(heading) === '말씀의 흐름');
 
@@ -179,12 +197,13 @@
     dialog.close();
   });
 
-  function makePanel() {
+  function makePanel(inReader = false) {
     const panel = document.createElement('section');
     panel.className = 'qt-online-panel';
     panel.setAttribute('aria-label', '큐티 완료');
     panel.innerHTML = `
       <p><strong data-qt-count>오늘 완료 인원을 확인 중입니다.</strong></p>
+      ${inReader ? '<p>큐티를 마쳤다면 본인 이름으로 아래 ‘큐티 완료’ 버튼을 눌러 주세요.</p>' : ''}
       <button class="button" type="button" data-qt-complete>큐티 완료</button>
       <button class="qt-online-secondary" type="button" data-qt-name>이름 변경</button>
       <p role="status"></p>
@@ -194,7 +213,7 @@
     return panel;
   }
 
-  const panels = [makePanel(), makePanel()];
+  const panels = [makePanel(), makePanel(true)];
   const archive = document.getElementById('archive');
   if (archive) archive.before(panels[0]);
   else home.append(panels[0]);

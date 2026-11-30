@@ -20,10 +20,69 @@
     home.insertBefore(guide, home.querySelector('#archive'));
   }
 
-  if (!/^https:\/\/script\.google\.com\/(?:a\/macros\/[^/]+|macros)\/s\/[\w-]+\/exec$/.test(QT_API_URL)) return;
-
   const readingBody = document.getElementById('reading-body');
+  const readingTitle = document.getElementById('reading-title');
+
+  if (readingBody && readingTitle) {
+    const readerStyle = document.createElement('style');
+    readerStyle.textContent = `
+      #reader #reading-title {
+        font-family: "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+        font-weight: 800;
+        line-height: 1.25;
+        word-break: keep-all;
+      }
+      #reading-body .qt-reading-section-heading {
+        margin: 2rem 0 1rem;
+        padding: .6rem .85rem;
+        border-inline-start: .25rem solid #387259;
+        border-radius: .25rem;
+        background: #edf4ee;
+        color: #17382d;
+        font-family: "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+        font-size: clamp(1.1rem, 3vw, 1.35rem);
+        font-weight: 800;
+        line-height: 1.4;
+      }
+    `;
+    document.head.append(readerStyle);
+
+    const sectionNames = new Set(['말씀의 흐름', '본문', '해설', '질문']);
+    const headingText = heading => heading.textContent.replace(/^[📖💡]\s*/u, '').trim();
+    function labelReadingSections() {
+      const children = Array.from(readingBody.children);
+      const headings = children.filter(node => /^H[2-5]$/.test(node.tagName));
+      const bodyHeading = headings.find(heading => headingText(heading) === '본문');
+      const flowHeading = headings.find(heading => headingText(heading) === '말씀의 흐름');
+
+      if (bodyHeading && !flowHeading) {
+        const flowList = children.slice(0, children.indexOf(bodyHeading)).find(node => node.tagName === 'UL');
+        if (flowList) {
+          const label = document.createElement('h2');
+          label.textContent = '말씀의 흐름';
+          label.className = 'qt-reading-section-heading';
+          flowList.before(label);
+        }
+      }
+
+      for (const heading of headings) {
+        const label = headingText(heading);
+        if (sectionNames.has(label)) {
+          heading.classList.add('qt-reading-section-heading');
+          if (heading.textContent !== label) heading.textContent = label;
+        } else if (heading === children[0] && label === readingTitle.textContent.trim()) {
+          heading.hidden = true;
+        }
+      }
+    }
+
+    labelReadingSections();
+    new MutationObserver(labelReadingSections).observe(readingBody, { childList: true });
+  }
+
   if (!home || !readingBody) return;
+
+  if (!/^https:\/\/script\.google\.com\/(?:a\/macros\/[^/]+|macros)\/s\/[\w-]+\/exec$/.test(QT_API_URL)) return;
 
   const NAME_KEY = 'maeil-seonggyeong:qt-name';
   const NAME_PATTERN = /^[\p{L}][\p{L}\p{M} .·'’\-]{0,39}$/u;

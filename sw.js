@@ -1,7 +1,9 @@
 const CACHE_PREFIX = 'reading-room-26-static-';
-const CACHE_NAME = CACHE_PREFIX + 'v1';
+const CACHE_NAME = CACHE_PREFIX + 'v2';
 const BASE = new URL(self.registration.scope);
 const INDEX_URL = new URL('./index.html', BASE).href;
+const QT_SCRIPT = new URL('./qt-check.js', BASE);
+const FRESH_QT_SCRIPT = new URL('?v=9fcf71c', QT_SCRIPT).href;
 
 const REQUIRED_FILES = ['./qt-check.js', './manifest.json'].map(path => new URL(path, BASE).href);
 const STATIC_URLS = new Set([
@@ -17,13 +19,16 @@ const STATIC_URLS = new Set([
 
 self.addEventListener('install', event => {
   // Cache the original HTML response, which contains only the encrypted reading data.
-  event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll([BASE.href, ...REQUIRED_FILES])));
+  event.waitUntil(caches.open(CACHE_NAME)
+    .then(cache => cache.addAll([BASE.href, ...REQUIRED_FILES]))
+    .then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', event => {
   event.waitUntil(caches.keys().then(keys => Promise.all(keys
     .filter(key => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
-    .map(key => caches.delete(key)))));
+    .map(key => caches.delete(key))))
+    .then(() => self.clients.claim()));
 });
 
 self.addEventListener('fetch', event => {
@@ -35,10 +40,12 @@ self.addEventListener('fetch', event => {
   if (url.origin !== BASE.origin) return;
 
   const isHome = request.mode === 'navigate' && (url.href === BASE.href || url.href === INDEX_URL);
-  const cacheKey = isHome ? BASE.href : url.href;
+  const isQtScript = url.pathname === QT_SCRIPT.pathname;
+  const cacheKey = isHome ? BASE.href : isQtScript ? QT_SCRIPT.href : url.href;
   if (!isHome && !STATIC_URLS.has(cacheKey)) return;
 
-  event.respondWith(networkFirst(request, cacheKey));
+  // Refresh the reading script even when the saved launcher requests its old version URL.
+  event.respondWith(networkFirst(isQtScript ? FRESH_QT_SCRIPT : request, cacheKey));
 });
 
 async function networkFirst(request, cacheKey) {

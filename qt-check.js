@@ -26,6 +26,19 @@
   if (readingBody && readingTitle) {
     const readerStyle = document.createElement('style');
     readerStyle.textContent = `
+      #reading-body button.qt-jump {
+        display:block; width:100%; min-height:44px; padding:.35rem 0;
+        background:transparent; border:0; color:inherit; text-align:left;
+        font:inherit; font-weight:700; cursor:pointer; scroll-margin-top:5rem;
+      }
+      #reading-body .qt-jump small {
+        display:inline-block; margin-inline-start:.5em; padding:.12em .6em;
+        border-radius:1em; font:600 .82rem/1.6 system-ui,sans-serif;
+        color:#825512; background:#fff3db; white-space:nowrap;
+      }
+      #reading-body .qt-jump[data-back] small {color:#22578c;background:#e7f2fc}
+      #reading-body .qt-jump:focus-visible {outline:2px solid #326eaa}
+      #reading-body .qt-jump:hover small {text-decoration:underline}
       #reader #reading-title {
         font-family: "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
         font-weight: 800;
@@ -70,6 +83,45 @@
       ['질문', 'questions'],
     ]);
     const headingText = heading => heading.textContent.replace(/^[📖💡]\s*/u, '').trim();
+    function linkSubtitles() {
+      const groups = {passage:new Map(), commentary:new Map()};
+      let group;
+      for (const node of readingBody.children) {
+        if (node.dataset.qtSection) {
+          group = groups[node.dataset.qtSection];
+          continue;
+        }
+        if (!group || !node.matches('p,h2,h3,h4,h5') || node.querySelector('button,a,br,input,textarea')) continue;
+        const key = node.textContent.replace(/\s+/g, '').replace(/[–—~]/g, '-');
+        if (!/^\d+[.)]/.test(key)) continue;
+        group.set(key, group.has(key) ? null : node);
+      }
+      function makeJump(node, back) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'qt-jump';
+        if (back) button.dataset.back = '';
+        button.setAttribute('aria-label', node.textContent.trim() + (back ? ' 본문으로 이동' : ' 해설로 이동'));
+        const hint = document.createElement('small');
+        hint.textContent = back ? '본문 ↑' : '해설 ↓';
+        button.append(...node.childNodes, hint);
+        node.append(button);
+        return button;
+      }
+      function jump(target) {
+        target.focus({preventScroll:true});
+        target.scrollIntoView({block:'start'});
+      }
+      for (const [key, passage] of groups.passage) {
+        const commentary = groups.commentary.get(key);
+        if (!passage || !commentary) continue;
+        const down = makeJump(passage, false);
+        const up = makeJump(commentary, true);
+        down.addEventListener('click', () => jump(up));
+        up.addEventListener('click', () => jump(down));
+      }
+    }
+
     function labelReadingSections() {
       const children = Array.from(readingBody.children);
       const headings = children.filter(node => /^H[2-5]$/.test(node.tagName));
@@ -116,6 +168,7 @@
           heading.hidden = true;
         }
       }
+      linkSubtitles();
     }
 
     labelReadingSections();

@@ -69,6 +69,12 @@
         --qt-section-background: #fff3db;
         --qt-section-accent: #9c6b21;
       }
+      #reading-body .qt-reflection-note {
+        margin: .75rem 0 1.5rem; padding: .9rem 1rem; border-radius: .75rem;
+        background: #f7f4fc; color: #49385c; font-size: .98rem;
+        line-height: 1.7; word-break: keep-all; overflow-wrap: anywhere;
+      }
+      #reading-body .qt-reflection-note strong { display: block; margin-bottom: .25rem; }
       #reading-body [data-qt-section="questions"] {
         --qt-section-background: #f0e8f9;
         --qt-section-accent: #7852a0;
@@ -167,6 +173,15 @@
         } else if (heading === children[0] && label === readingTitle.textContent.trim()) {
           heading.hidden = true;
         }
+      }
+      const questions = readingBody.querySelector('[data-qt-section="questions"]');
+      if (questions && !readingBody.querySelector('.qt-reflection-note')) {
+        const note = document.createElement('aside');
+        note.className = 'qt-reflection-note';
+        const title = document.createElement('strong');
+        title.textContent = '🔒 하나님과 나만의 묵상';
+        note.append(title, '이곳에 기록하신 묵상은 관리자에게도 전송되지 않습니다. 하나님 앞에서 마음을 열고 자유롭게 기록해 주세요.');
+        questions.after(note);
       }
       linkSubtitles();
     }

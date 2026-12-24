@@ -1,5 +1,6 @@
 (() => {
   'use strict';
+  if (window.parent !== window && window.name === 'qt-card-source') return;
 
   // SETUP.md 4단계에서 배포한 웹 앱의 /exec 주소를 따옴표 안에 넣으세요.
   const QT_API_URL = 'https://script.google.com/macros/s/AKfycbwjFwdd5sZvRuqQXiQr3mEGUryqPjYY4HvzaUauZBXeWE-7vnoerypoVEjec_HklJKy/exec';
@@ -33,7 +34,27 @@
   const readingBody = document.getElementById('reading-body');
   const readingTitle = document.getElementById('reading-title');
 
+  function cardLink(inReader) {
+    const a = document.createElement('a');
+    a.className = 'button';
+    a.style.cssText = 'display:inline-block;margin:12px 0;padding:10px 18px;background:#2048bf;color:white;border-radius:12px;text-decoration:none;font:700 16px/1.6 system-ui';
+    a.textContent = inReader ? '이 말씀으로 카드 만들기' : '고등부 큐티 카드 만들기';
+    a.href = './cards.html';
+    if (inReader) {
+      function updateCardDate() {
+        const date = location.hash.split('/').pop();
+        a.hidden = !/^\d{2}-\d{2}$/.test(date);
+        a.style.display = a.hidden ? 'none' : 'inline-block';
+        a.href = './cards.html?date=' + encodeURIComponent(date);
+      }
+      window.addEventListener('hashchange', updateCardDate);
+      updateCardDate();
+    }
+    return a;
+  }
+  if (home) home.querySelector('#today')?.insertAdjacentElement('afterend', cardLink(false));
   if (readingBody && readingTitle) {
+    readingTitle.after(cardLink(true));
     const readerStyle = document.createElement('style');
     readerStyle.textContent = `
       #reading-body button.qt-jump {

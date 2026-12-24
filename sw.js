@@ -1,19 +1,19 @@
 const CACHE_PREFIX = 'reading-room-26-static-';
-const CACHE_NAME = CACHE_PREFIX + 'v8';
+const CACHE_NAME = CACHE_PREFIX + 'v9';
 const BASE = new URL(self.registration.scope);
 const INDEX_URL = new URL('./index.html', BASE).href;
 const QT_SCRIPT = new URL('./qt-check.js', BASE);
-const FRESH_QT_SCRIPT = new URL('?v=b4d01de', QT_SCRIPT).href;
+const FRESH_QT_SCRIPT = new URL('?v=ammi9', QT_SCRIPT).href;
 
 const REQUIRED_FILES = ['./qt-check.js', './manifest.json'].map(path => new URL(path, BASE).href);
 const STATIC_URLS = new Set([
   ...REQUIRED_FILES,
   ...[
-    './icons/icon-192.png',
-    './icons/icon-512.png',
-    './icons/icon-maskable-512.png',
-    './icons/apple-touch-icon.png',
-    './og-image.jpg',
+    './icons/ammi-192.png',
+    './icons/ammi-512.png',
+    './icons/ammi-mask.png',
+    './icons/ammi-apple.png',
+    './ammi-share.png',
   ].map(path => new URL(path, BASE).href),
 ]);
 

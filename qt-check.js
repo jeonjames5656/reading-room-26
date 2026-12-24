@@ -36,9 +36,9 @@
 
   function cardLink(inReader) {
     const a = document.createElement('a');
-    a.className = 'button';
-    a.style.cssText = 'display:inline-block;margin:12px 0;padding:10px 18px;background:#2048bf;color:white;border-radius:12px;text-decoration:none;font:700 16px/1.6 system-ui';
-    a.textContent = inReader ? '이 말씀으로 카드 만들기' : '고등부 큐티 카드 만들기';
+    a.className = 'button ammi-make';
+    a.style.cssText = 'display:inline-block;margin:12px 0;padding:10px 18px;background:#2147c4;color:white;border-radius:12px;text-decoration:none;font:700 16px/1.6 system-ui';
+    a.textContent = inReader ? '이 말씀으로 카드 만들기' : '큐티 카드 만들기';
     a.href = './cards.html';
     if (inReader) {
       function updateCardDate() {
@@ -82,7 +82,7 @@
         border-inline-start: .25rem solid var(--qt-section-accent, #387259);
         border-radius: .25rem;
         background: var(--qt-section-background, #edf4ee);
-        color: #17382d;
+        color: #2147c4;
         font-family: "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
         font-size: clamp(1.1rem, 3vw, 1.35rem);
         font-weight: 800;
@@ -239,7 +239,7 @@
     .qt-online-panel button,.qt-online-dialog button{font:inherit;cursor:pointer}
     .qt-online-panel button:disabled{opacity:.65;cursor:default}
     .qt-online-secondary{margin-left:.65rem;border:0;background:none;text-decoration:underline;color:inherit}
-    .qt-online-dialog{width:min(27rem,calc(100% - 2rem));padding:1.25rem;border:1px solid #d9e1d6;border-radius:.85rem;color:#17382d}
+    .qt-online-dialog{width:min(27rem,calc(100% - 2rem));padding:1.25rem;border:1px solid #d9e1d6;border-radius:.85rem;color:#132656}
     .qt-online-dialog::backdrop{background:rgba(15,35,28,.6)}
     .qt-online-dialog input{display:block;box-sizing:border-box;width:100%;padding:.65rem .8rem;font:inherit;border:1px solid #829d8d;border-radius:.45rem}
     .qt-online-dialog [role=alert]{color:#922e24}

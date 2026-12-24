@@ -1,11 +1,11 @@
-<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>오늘도 주님과 · 상암교회 고등부 카드 만들기</title>
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>청소년 암미큐티 · 상암교회 고등부 카드 만들기</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f5f6fa;color:#142947;font:16px/1.6 system-ui,sans-serif;word-break:keep-all}header,main{width:min(1110px,94%);margin:auto}header,.row,nav{display:flex;gap:9px;align-items:center;flex-wrap:wrap}header{padding:22px 0;justify-content:space-between}a{color:#214b9c;text-decoration:none;font-weight:700}h1{font-size:22px;margin:0;letter-spacing:-.05em}small,#status{font-size:14px;color:#53627b}main{display:grid;grid-template-columns:1fr 1fr;gap:22px;align-items:start;padding-bottom:60px}section{background:white;border:1px solid #e1e5ef;border-radius:22px;padding:clamp(14px,3vw,26px)}section:first-child{position:sticky;top:10px}button,select,input,textarea{font:inherit;border-radius:11px;padding:10px 12px;border:1px solid #d9dfed;color:inherit;background:white;max-width:100%}button{font-size:14px;cursor:pointer;font-weight:700;background:#eef2fb;border-color:transparent}button:hover{border-color:#3465bb}button[aria-pressed=true],.primary{background:#2048bf;color:white}label{display:block;font-size:14px;font-weight:700;margin:12px 0 5px}textarea,input,select{width:100%;display:block;font-size:16px;font-weight:400}textarea{resize:vertical;line-height:1.55}nav{margin-bottom:14px;gap:5px}nav button,.row>*{flex:1;min-width:0}nav button{padding:9px 3px}canvas{width:100%;display:block;max-height:63vh;object-fit:contain;margin:auto}details{margin-top:16px;border-top:1px solid #e1e5ef;padding-top:13px}summary{cursor:pointer;font-weight:700}#status{margin:10px 0;min-height:22px}#status.bad{color:#a32320}#actions{margin-top:14px}#actions button{padding:10px 5px}#actions button:last-child{flex:1.45}#preview{background:#eff2f8;border-radius:12px;overflow:hidden}#fields{margin:12px 0}#day{font-weight:650}#caption{margin:12px 0}input[type=range]{padding:0} @media(max-width:760px){main{grid-template-columns:1fr;gap:12px}section:first-child{position:static}header{padding:12px 0}h1{font-size:18px}canvas{max-height:50vh}header small{display:none}nav{margin-bottom:8px}}
 </style></head><body>
-<header><div><small>상암교회 고등부　/　매일성경</small><h1>오늘도 주님과 · 카드 만들기</h1></div><a href="./q/" id="back">← 매일성경</a></header>
+<header><div><small>상암교회 고등부　/　청소년 암미큐티</small><h1>청소년 암미큐티 · 카드 만들기</h1></div><a href="./q/" id="back">← 청소년 암미큐티</a></header>
 <main><section>
 <nav aria-label="카드 선택"></nav><div id="preview"><canvas width="1080" height="1350" aria-label="카드 미리보기"></canvas></div>
-<p id="status" role="status">매일성경에서 원고를 불러오는 중입니다.</p>
+<p id="status" role="status">청소년 암미큐티에서 원고를 불러오는 중입니다.</p>
 <div class="row" id="actions"><button id="save">한 장 저장</button><button id="share">공유</button><button id="all" class="primary">4장 ZIP 저장</button></div>
 </section><section>
 <label style="margin-top:0">묵상 날짜<select id="day"></select></label>
@@ -28,7 +28,7 @@ const $=id=>document.getElementById(id),canvas=document.querySelector('canvas'),
 let current=0,data,docs=[];
 function say(msg,bad=false){$('status').textContent=msg;$('status').className=bad?'bad':''}
 const requested=new URLSearchParams(location.search).get('date');
-const frame=document.createElement('iframe');frame.name='qt-card-source';frame.hidden=true;frame.title='매일성경 원고';frame.src='./q/';
+const frame=document.createElement('iframe');frame.name='qt-card-source';frame.hidden=true;frame.title='청소년 암미큐티 원고';frame.src='./q/';
 let tries=0;
 const poll=setInterval(()=>{
  const raw=frame.contentDocument?.getElementById('site-data')?.textContent;
@@ -80,7 +80,7 @@ function edit(){
 }
 titles.forEach((x,i)=>{let b=document.createElement('button');b.textContent=(i+1)+' '+x;b.onclick=()=>{if(data){current=i;edit()}};document.querySelector('nav').append(b)});
 $('next').onclick=()=>{if(data){current=(current+1)%4;edit()}};
-const colors=[['#132c65','#bad7ff','#ffdd69','#f6f8ff'],['#12473e','#bde8d4','#f8da86','#f4faf3'],['#752d3f','#ffd3b5','#ffd578','#fff6ed']];
+const colors=[['#2147c4','#bad7ff','#ffdd69','#f6f8ff'],['#12473e','#bde8d4','#f8da86','#f4faf3'],['#752d3f','#ffd3b5','#ffd578','#fff6ed']];
 function render(i,c){
  let g=c.getContext('2d'),h=c.height=+$('ratio').value,[ink,soft,sun,paper]=colors[$('tone').selectedIndex],photo=data.photos[i],dark=!!photo||i===0||i===3,fg=dark?paper:ink,accent=dark?sun:ink;
  let font=$('face').selectedIndex?'"AppleMyungjo","Batang",serif':'"Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif';
@@ -93,9 +93,9 @@ function render(i,c){
  dot(950,h-186,124,dark?soft:sun);dot(850,h-152,72,dark?sun:soft);
  for(let k=0;k<3;k++){g.beginPath();g.moveTo(0,h-155+k*30);g.bezierCurveTo(360,h-340+k*85,620,h+50-k*80,1080,h-235+k*44);g.lineTo(1080,h);g.lineTo(0,h);g.closePath();g.fillStyle=[soft,dark?paper:ink,dark?ink:paper][k];g.fill()}
  }
- label('오늘도 주님과',82,104,36);label('0'+(i+1)+'   /   04',995,104,30,fg,'right');
+ label('청소년 암미큐티',82,104,36);label('0'+(i+1)+'   /   04',995,104,30,fg,'right');
  g.fillStyle=fg;g.fillRect(84,142,912,2);
- const section=[data.date+'   ·   매일성경','오늘의 한 절',data.topic,'오늘의 질문'][i];
+ const section=[data.date+'   ·   오늘의 말씀','오늘의 한 절',data.topic,'오늘의 질문'][i];
  label(section,85,232,39,accent);
  let invalid='';
  function block(s,top,bottom,start,weight){

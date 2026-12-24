@@ -112,12 +112,145 @@
   const readingBody = document.getElementById('reading-body');
   const readingTitle = document.getElementById('reading-title');
 
+  async function saveReadingCards(key, editor) {
+      let data;
+      const settings={ratio:1350,scale:100,brand:'상암교회 고등부',url:new URL('./q/',location.href).href};
+      const $=id=>({value:settings[id],selectedIndex:0});
+    const colors=[['#2147c4','#bad7ff','#ffdd69','#f6f8ff'],['#12473e','#bde8d4','#f8da86','#f4faf3'],['#752d3f','#ffd3b5','#ffd578','#fff6ed']];
+    const panel = document.createElement('dialog');
+    panel.style.cssText='width:min(430px,94vw);border:0;border-radius:20px;color:#142651;padding:20px;max-height:90dvh';
+    panel.innerHTML = `<button type="button" style="float:right;border:0;border-radius:9px;padding:6px 12px;cursor:pointer">닫기</button>
+    <strong>청소년 암미큐티</strong><p role="status">말씀 카드 4장을 만드는 중입니다.</p>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"></div>
+    <p style="margin-bottom:0"><a>문구와 디자인 직접 편집</a></p>`;
+    const status=panel.querySelector('p'),grid=panel.querySelector('div');
+    panel.querySelector('a').href=editor;
+    const urls=[];
+    panel.querySelector('button').onclick=()=>panel.close();
+    panel.onclose=()=>{panel.remove();setTimeout(()=>urls.forEach(u=>URL.revokeObjectURL(u)),30000)};
+    document.body.append(panel);panel.showModal();
+    try {
+      const d=JSON.parse(document.getElementById('site-data').textContent).find(x=>x.key===key);
+      if(!d)throw Error('날짜별 큐티에서 말씀을 선택해 주세요.');
+      data=parse(d);
+      const combined=document.createElement('canvas');
+      combined.width=1080;combined.height=5400;
+      const context=combined.getContext('2d');
+      function encode(canvas,name){
+        return new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(new File([b],name,{type:'image/png'})):reject(Error('이미지 저장을 다시 시도해 주세요.'))));
+      }
+      const files=await Promise.all(['표지','말씀','묵상','질문'].map(async(label,i)=>{
+        const canvas=document.createElement('canvas');canvas.width=1080;
+        const issue=render(i,canvas);
+        if(issue)throw Error((i+1)+'장에 필요한 문구를 확인해 주세요. 아래 편집기에서 보완할 수 있습니다.');
+        context.drawImage(canvas,0,i*1350);
+        return encode(canvas,'AMMI-'+key+'-0'+(i+1)+'.png');
+      }));
+      if(!panel.open)return;
+      function add(file,title,preview){
+        const a=document.createElement('a');a.download=file.name;a.href=URL.createObjectURL(file);urls.push(a.href);
+        a.style.cssText='text-align:center;color:#2147c4;font-size:14px;font-weight:700;text-decoration:none;background:#eef3ff;border-radius:10px;padding:6px';
+        if(preview){const img=document.createElement('img');img.src=a.href;img.style.cssText='display:block;width:100%;border-radius:6px';img.alt=title;a.append(img)}
+        a.append(title);grid.append(a);return a;
+      }
+      files.forEach((f,i)=>add(f,['표지','말씀','묵상','질문'][i]+' 저장',true));
+      let shared=false;
+      if((/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||navigator.maxTouchPoints>1)&&navigator.canShare?.({files})){
+        status.textContent='저장 메뉴에서 이미지 저장을 선택하거나 원하는 카드를 눌러 주세요.';
+        try {await navigator.share({files});shared=true}
+        catch(e){if(e.name==='AbortError')shared=true}
+      }
+      if(!panel.open)return;
+      const merged=add(await encode(combined,'AMMI-'+key+'.png'),'긴 이미지 저장',false);
+      if(!panel.open)return;
+      if(!shared){
+        status.textContent='4장을 이어 붙인 PNG 저장을 요청했습니다. 개별 저장은 아래 카드를 누르거나 길게 눌러 주세요.';
+        merged.click();
+      }
+      if(panel.open)add(new File([await zip(files)],'AMMI-'+key+'.zip',{type:'application/zip'}),'4장 ZIP 저장',false);
+    } catch(e){status.textContent=e.message}
+function parse(d){
+ const t=document.createElement('template');t.innerHTML=d.html;
+ const nodes=[...t.content.children],lines=n=>n.innerHTML.split(/<br\s*\/?>/i).map(x=>{let z=document.createElement('template');z.innerHTML=x;return z.content.textContent.trim()});
+ let section='',verses=[],flow=[],qs=[],prayer='',chapter=d.passage.match(/\d+(?=장|편)/)?.[0],book=d.passage.split(/\s*\d+[장편]/)[0],prev=0;
+ for(const n of nodes){
+ const s=n.textContent.trim().replace(/^[📖💡]\s*/u,'');
+ if(/^H/.test(n.tagName)&&['본문','해설','질문','마무리 기도','기도'].includes(s)){section=s;continue}
+ if(!section&&n.tagName==='UL')flow.push(...[...n.children].map(x=>x.textContent.trim()));
+ if(section==='질문'&&/^[OU]L$/.test(n.tagName))qs.push(...[...n.children].map(x=>x.textContent.trim()));
+ if(section.includes('기도')&&!prayer&&n.tagName==='P')prayer=s.split(/(?<=[.!?])\s/)[0];
+ if(section==='본문'&&n.tagName==='P')for(const l of lines(n)){
+ const m=l.match(/^(\d+)\s+(.+)/);if(!m)continue;
+ const num=+m[1];if(num===1&&prev>=1)chapter=+chapter+1;prev=num;
+ verses.push({text:m[2],ref:chapter?book+' '+chapter+':'+num:d.passage});
+ }}
+ return {date:d.label.replace(/\s*큐티$/,''),range:d.passage,cover:d.theme||d.passage,verse:verses[0]?.text||'',ref:verses[0]?.ref||d.passage,topic:'10초 묵상',thought:flow[0]||'',question:qs[0]||'',prayer,verses,flow,qs,photos:[],edited:false}
+}
+
+
+function render(i,c){
+ let g=c.getContext('2d'),h=c.height=+$('ratio').value,[ink,soft,sun,paper]=colors[$('tone').selectedIndex],photo=data.photos[i],dark=!!photo||i===0||i===3,fg=dark?paper:ink,accent=dark?sun:ink;
+ let font=$('face').selectedIndex?'"AppleMyungjo","Batang",serif':'"Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif';
+ function type(sz,w=700,f=font){g.font=w+' '+sz+'px '+f}
+ function label(s,x,y,size,col=fg,align='left',max=885){type(size,700,'system-ui,sans-serif');g.textAlign=align;g.fillStyle=col;g.fillText(s,x,y,max)}
+ function dot(x,y,r,col){g.beginPath();g.arc(x,y,r,0,Math.PI*2);g.fillStyle=col;g.fill()}
+ g.fillStyle=dark?ink:paper;g.fillRect(0,0,1080,h);
+ if(photo){let k=Math.max(1080/photo.width,h/photo.height);g.drawImage(photo,(1080-photo.width*k)/2,(h-photo.height*k)/2,photo.width*k,photo.height*k);g.fillStyle='rgba(6,18,43,.68)';g.fillRect(0,0,1080,h)}
+ else{
+ dot(950,h-186,124,dark?soft:sun);dot(850,h-152,72,dark?sun:soft);
+ for(let k=0;k<3;k++){g.beginPath();g.moveTo(0,h-155+k*30);g.bezierCurveTo(360,h-340+k*85,620,h+50-k*80,1080,h-235+k*44);g.lineTo(1080,h);g.lineTo(0,h);g.closePath();g.fillStyle=[soft,dark?paper:ink,dark?ink:paper][k];g.fill()}
+ }
+ label('청소년 암미큐티',82,104,36);label('0'+(i+1)+'   /   04',995,104,30,fg,'right');
+ g.fillStyle=fg;g.fillRect(84,142,912,2);
+ const section=[data.date+'   ·   오늘의 말씀','오늘의 한 절',data.topic,'오늘의 질문'][i];
+ label(section,85,232,39,accent);
+ let invalid='';
+ function block(s,top,bottom,start,weight){
+ let sz=Math.round(start*+$('scale').value/100),out,lh;
+ s=s.trim();if(!s){invalid='빈 문구를 입력해 주세요.';return}
+ for(;sz>=31;sz--){type(sz,weight);lh=sz*1.44;out=[];
+ for(let p of s.split('\n')){let line='';for(let word of p.split(/\s+/)){
+ let next=line?line+' '+word:word;
+ if(g.measureText(next).width>900){if(line)out.push(line);line='';for(let ch of word){if(g.measureText(line+ch).width>900){out.push(line);line=''}line+=ch}}else line=next
+ }out.push(line)}
+ if(lh*out.length<=bottom-top)break}
+ if(sz<31){invalid='문구가 깁니다. 줄이거나 세로형으로 바꿔 주세요.';return}
+ g.fillStyle=fg;g.textAlign='left';let y=(top+bottom-lh*out.length)/2+sz;
+ out.forEach((l,j)=>g.fillText(l,84,y+j*lh))
+ }
+ if(i===3){block(data.question,265,h*.55,66,800);label('한 줄 기도',85,h*.55+50,34,accent);block(data.prayer,h*.55+65,h-275,49,600)}
+ else {block([data.cover,data.verse,data.thought][i],265,h-370,[105,70,58][i],i===0?850:650);label(i===1?data.ref:data.range,85,h-310,38,accent)}
+ if(!photo){g.fillStyle=dark?ink:paper;g.fillRect(0,h-90,1080,90)}
+ label($('brand').value,82,h-44,30,fg,'left',380);label($('url').value.replace(/^https?:\/\//,''),997,h-44,24,fg,'right',505);
+ return invalid
+}
+
+async function zip(files){
+ const chunks=[],dir=[],u16=n=>[n&255,n>>>8&255],u32=n=>[...u16(n),...u16(n>>>16)];
+ let offset=0,size=0;
+ for(const file of files){
+ let bytes=new Uint8Array(await file.arrayBuffer()),name=new TextEncoder().encode(file.name),crc=-1;
+ for(const b of bytes){crc^=b;for(let j=0;j<8;j++)crc=(crc>>>1)^((crc&1)?0xedb88320:0)}
+ let core=[20,0,0,8,0,0,0,0,33,0,...u32(~crc),...u32(bytes.length),...u32(bytes.length),...u16(name.length),0,0];
+ let local=new Uint8Array([80,75,3,4,...core,...name]),entry=new Uint8Array([80,75,1,2,20,0,...core,...Array(10).fill(0),...u32(offset),...name]);
+ chunks.push(local,bytes);dir.push(entry);offset+=local.length+bytes.length;size+=entry.length
+ }
+ return new Blob([...chunks,...dir,new Uint8Array([80,75,5,6,0,0,0,0,...u16(files.length),...u16(files.length),...u32(size),...u32(offset),0,0])],{type:'application/zip'})
+}
+
+  }
   function cardLink(inReader) {
     const a = document.createElement('a');
     a.className = 'button ammi-make';
     a.style.cssText = 'display:inline-block;margin:12px 0;padding:10px 18px;background:#2147c4;color:white;border-radius:12px;text-decoration:none;font:700 16px/1.6 system-ui';
     a.textContent = inReader ? '이 말씀으로 카드 만들기' : '큐티 카드 만들기';
     a.href = './cards.html';
+    a.addEventListener('click', event => {
+      if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+      event.preventDefault();
+      const key=(inReader?location.hash:document.getElementById('today').hash).split('/').pop();
+      saveReadingCards(key,'./cards.html?date='+encodeURIComponent(key));
+    });
     if (inReader) {
       function updateCardDate() {
         const date = location.hash.split('/').pop();

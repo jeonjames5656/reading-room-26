@@ -17,16 +17,94 @@
   }
 
   if (home) {
+    const ua = navigator.userAgent;
+    const ios = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const android = /Android/i.test(ua);
+    const embedded = /KAKAOTALK|Instagram|FBAN|FBAV|NAVER|Line\/|; wv\)/i.test(ua);
+    const safari = ios && !embedded && /Version\/.*Safari/i.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS/i.test(ua);
+    const standalone = matchMedia('(display-mode: standalone)');
+    const link = new URL('./q/', location.href).href;
     const guide = document.createElement('section');
     guide.className = 'section card';
-    guide.setAttribute('aria-labelledby', 'qt-install-title');
+    guide.id = 'ammi-install';
+    guide.setAttribute('aria-labelledby','qt-install-title');
     guide.innerHTML = `
-      <h2 id="qt-install-title">홈 화면에 설치 안내</h2>
-      <ul>
-        <li><strong>안드로이드</strong> 크롬에서 열고 메뉴 → ‘앱 설치’</li>
-        <li><strong>아이폰</strong> 사파리에서 열고 공유 버튼 → ‘홈 화면에 추가’</li>
-      </ul>
-    `;
+      <style>
+      #ammi-install{background:linear-gradient(115deg,#fff 55%,#edf2ff);margin-bottom:0}
+      #ammi-install h2{display:flex;align-items:center;gap:10px;margin:0;font-size:20px}
+      #ammi-install img{width:42px;height:42px;border-radius:12px}
+      #ammi-install p{margin:.6rem 0;color:#405376;font-size:15px}
+      #ammi-install button{font:700 15px/1.5 var(--sans);padding:11px 15px;border:none;border-radius:12px;cursor:pointer;background:#2147c4;color:white}
+      #ammi-install button+button{background:#e5edff;color:#193988}
+      #ammi-install .actions{display:flex;flex-wrap:wrap;gap:8px}
+      #ammi-install details{font-size:15px;margin-top:12px}
+      #ammi-install summary{color:#2147c4;cursor:pointer;font-weight:700}
+      #ammi-install ol{padding-left:1.4rem;margin:8px 0}
+      #ammi-install input{width:100%;font-size:16px}
+      #ammi-install [role=status]:empty{display:none}
+      </style>
+      <h2 id="qt-install-title"><img src="./icons/ammi-192.png" alt="">청소년 암미큐티 설치</h2>
+      <p class="intro"></p>
+      <div class="actions"><button type="button" class="start"></button><button type="button" class="copy">주소 복사</button></div>
+      <p role="status"></p><input aria-label="설치할 주소" readonly hidden>
+      <details class="droid"><summary>안드로이드 설치 방법</summary><ol>
+      <li>Chrome에서 청소년 암미큐티를 열어 주세요.</li>
+      <li>‘앱 설치하기’를 누르고 설치 창에서 <b>설치</b>를 선택하세요.</li>
+      <li>창이 안 뜨면 오른쪽 위 <b>⋮ → 홈 화면에 추가 → 설치</b> 또는 ‘앱 설치’를 눌러 주세요.</li></ol></details>
+      <details class="apple"><summary>아이폰 홈 화면에 추가하는 방법</summary><ol>
+      <li>Safari에서 청소년 암미큐티를 열어 주세요.</li>
+      <li>공유 버튼 <b>□↑</b>을 누르세요. 보이지 않으면 <b>… → 공유</b>를 선택하세요.</li>
+      <li>아래로 내려 <b>홈 화면에 추가</b>를 누르세요. 항목이 없으면 ‘동작 편집’에서 추가하세요.</li>
+      <li>‘웹 앱으로 열기’가 보이면 켠 뒤 오른쪽 위 <b>추가</b>를 누르세요.</li></ol></details>`;
+    const get = s => guide.querySelector(s);
+    const start = get('.start'), status = get('[role=status]');
+    let pending = window.ammiInstallPrompt, installed = false;
+    function refresh() {
+      guide.hidden = installed || standalone.matches || navigator.standalone === true;
+      const external = embedded || (ios && !safari);
+      get('.intro').textContent = external ? '아래 버튼으로 브라우저를 열어 주세요. 이동이 안 되면 주소를 복사해 '+(ios?'Safari':'Chrome')+'에 붙여 넣으세요.' :
+        ios ? 'Safari에서 공유 버튼을 눌러 홈 화면에 추가하세요.' :
+        '홈 화면에서 아이콘 한 번으로 오늘의 말씀을 열어 보세요.';
+      start.textContent = ios ? (safari ? '홈 화면 추가 방법' : 'Safari에서 열기') :
+        pending ? '앱 설치하기' : android && embedded ? 'Chrome에서 열기' :
+        android ? '앱 설치하기' : '휴대폰 설치 안내';
+      get('.apple').hidden = android;
+      get('.droid').hidden = ios;
+    }
+    window.addEventListener('beforeinstallprompt', e => {
+      e.preventDefault(); pending = e; refresh();
+    });
+    window.addEventListener('appinstalled', () => { installed=true; pending=null; window.ammiInstallPrompt=null; refresh() });
+    standalone.addEventListener?.('change',refresh);
+    start.onclick = async () => {
+      if (ios && !safari) {
+        get('.apple').open=true;
+        status.textContent='Safari가 열리지 않으면 주소 복사를 눌러 주세요.';
+        location.href=link.replace(/^https:/,'x-safari-https:');
+        return;
+      }
+      if (ios) { get('.apple').open=true; return }
+      if (pending) {
+        const request=pending; pending=null; window.ammiInstallPrompt=null;
+        try {
+          await request.prompt();
+          const result=await request.userChoice;
+          status.textContent=result.outcome==='accepted'?'설치를 요청했습니다. 홈 화면을 확인해 주세요.':'나중에 브라우저 메뉴에서 설치할 수 있어요.';
+          refresh(); return;
+        } catch { status.textContent='브라우저 메뉴에서 직접 설치해 주세요.' }
+      }
+      get('.droid').open=true;
+      if (android && embedded) {
+        status.textContent='Chrome이 열리지 않으면 주소 복사를 눌러 주세요.';
+        location.href='intent://'+link.slice(8)+'#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url='+encodeURIComponent(link)+';end';
+      } else if (!android) get('.apple').open=true;
+      else status.textContent='지금은 자동 설치 창을 열 수 없어요. 아래 순서로 설치해 주세요.';
+    };
+    get('.copy').onclick=async()=>{
+      try { await navigator.clipboard.writeText(link);status.textContent='주소를 복사했습니다. '+(ios?'Safari':android?'Chrome':'휴대폰 브라우저')+' 주소창에 붙여 넣으세요.' }
+      catch {const field=get('input');field.value=link;field.hidden=false;field.select();status.textContent='아래 주소를 길게 눌러 복사하세요.'}
+    };
+    refresh();
     home.insertBefore(guide, home.querySelector('#archive'));
     guide.after(makeReflectionNote());
   }

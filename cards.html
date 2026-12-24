@@ -1,0 +1,158 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>오늘도 주님과 · 상암교회 고등부 카드 만들기</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f6fa;color:#142947;font:16px/1.6 system-ui,sans-serif;word-break:keep-all}header,main{width:min(1110px,94%);margin:auto}header,.row,nav{display:flex;gap:9px;align-items:center;flex-wrap:wrap}header{padding:22px 0;justify-content:space-between}a{color:#214b9c;text-decoration:none;font-weight:700}h1{font-size:22px;margin:0;letter-spacing:-.05em}small,#status{font-size:14px;color:#53627b}main{display:grid;grid-template-columns:1fr 1fr;gap:22px;align-items:start;padding-bottom:60px}section{background:white;border:1px solid #e1e5ef;border-radius:22px;padding:clamp(14px,3vw,26px)}section:first-child{position:sticky;top:10px}button,select,input,textarea{font:inherit;border-radius:11px;padding:10px 12px;border:1px solid #d9dfed;color:inherit;background:white;max-width:100%}button{font-size:14px;cursor:pointer;font-weight:700;background:#eef2fb;border-color:transparent}button:hover{border-color:#3465bb}button[aria-pressed=true],.primary{background:#2048bf;color:white}label{display:block;font-size:14px;font-weight:700;margin:12px 0 5px}textarea,input,select{width:100%;display:block;font-size:16px;font-weight:400}textarea{resize:vertical;line-height:1.55}nav{margin-bottom:14px;gap:5px}nav button,.row>*{flex:1;min-width:0}nav button{padding:9px 3px}canvas{width:100%;display:block;max-height:63vh;object-fit:contain;margin:auto}details{margin-top:16px;border-top:1px solid #e1e5ef;padding-top:13px}summary{cursor:pointer;font-weight:700}#status{margin:10px 0;min-height:22px}#status.bad{color:#a32320}#actions{margin-top:14px}#actions button{padding:10px 5px}#actions button:last-child{flex:1.45}#preview{background:#eff2f8;border-radius:12px;overflow:hidden}#fields{margin:12px 0}#day{font-weight:650}#caption{margin:12px 0}input[type=range]{padding:0} @media(max-width:760px){main{grid-template-columns:1fr;gap:12px}section:first-child{position:static}header{padding:12px 0}h1{font-size:18px}canvas{max-height:50vh}header small{display:none}nav{margin-bottom:8px}}
+</style></head><body>
+<header><div><small>상암교회 고등부　/　매일성경</small><h1>오늘도 주님과 · 카드 만들기</h1></div><a href="./q/" id="back">← 매일성경</a></header>
+<main><section>
+<nav aria-label="카드 선택"></nav><div id="preview"><canvas width="1080" height="1350" aria-label="카드 미리보기"></canvas></div>
+<p id="status" role="status">매일성경에서 원고를 불러오는 중입니다.</p>
+<div class="row" id="actions"><button id="save">한 장 저장</button><button id="share">공유</button><button id="all" class="primary">4장 ZIP 저장</button></div>
+</section><section>
+<label style="margin-top:0">묵상 날짜<select id="day"></select></label>
+<small>홈페이지 원고만 불러옵니다. 개인 묵상 답변은 가져오지 않아요.</small>
+<div id="fields"></div>
+<div class="row"><button id="reset">원고로 되돌리기</button><button id="next" class="primary">다음 카드 →</button></div>
+<details open><summary>디자인</summary>
+<div class="row"><label>크기<select id="ratio"><option value="1350">4:5 세로</option><option value="1080">1:1 정사각</option></select></label>
+<label>색상<select id="tone"><option>새벽 파랑</option><option>숲과 햇살</option><option>살구 노을</option></select></label>
+<label>글꼴<select id="face"><option>고딕</option><option>명조</option></select></label></div>
+<label>글자 크기<input type="range" id="scale" min="75" max="135" value="100"></label>
+<label>현재 카드 배경 사진<input id="photo" type="file" accept="image/*"></label><button id="clear">사진 지우기</button>
+<label>하단 이름<input id="brand" maxlength="28" value="상암교회 고등부"></label>
+<label>공유 주소<input id="url" maxlength="90" value="https://jeonjames5656.github.io/reading-room-26/q/"></label></details>
+<details><summary>카톡 · 인스타그램 공유 문구</summary><textarea id="caption" rows="7" readonly></textarea><button id="copy">문구 복사</button></details>
+<p><small>편집 내용은 이 창을 닫거나 새로고침하면 사라집니다. 저장 전에 성경 구절과 출처를 확인해 주세요.</small></p>
+</section></main>
+<script>
+const $=id=>document.getElementById(id),canvas=document.querySelector('canvas'),titles=['표지','말씀','묵상','질문'],drafts=new Map();
+let current=0,data,docs=[];
+function say(msg,bad=false){$('status').textContent=msg;$('status').className=bad?'bad':''}
+const requested=new URLSearchParams(location.search).get('date');
+const frame=document.createElement('iframe');frame.name='qt-card-source';frame.hidden=true;frame.title='매일성경 원고';frame.src='./q/';
+let tries=0;
+const poll=setInterval(()=>{
+ const raw=frame.contentDocument?.getElementById('site-data')?.textContent;
+ if(!raw&&++tries<100)return;
+ clearInterval(poll);frame.remove();
+ try{
+ docs=JSON.parse(raw).filter(d=>d.date&&d.passage).sort((a,b)=>a.date.localeCompare(b.date));
+ const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'}).format(new Date()).slice(5);
+ for(const d of docs)$('day').add(new Option(d.label+' · '+d.passage,d.key));
+ $('day').value=(docs.find(d=>d.key===requested)||docs.find(d=>d.date===today)||docs.at(-1)).key;
+ choose();
+ }catch{say('원고를 불러오지 못했습니다. 인터넷 연결 후 새로고침해 주세요.',true)}
+},150);document.body.append(frame);
+function parse(d){
+ const t=document.createElement('template');t.innerHTML=d.html;
+ const nodes=[...t.content.children],lines=n=>n.innerHTML.split(/<br\s*\/?>/i).map(x=>{let z=document.createElement('template');z.innerHTML=x;return z.content.textContent.trim()});
+ let section='',verses=[],flow=[],qs=[],prayer='',chapter=d.passage.match(/\d+(?=장|편)/)?.[0],book=d.passage.split(/\s*\d+[장편]/)[0],prev=0;
+ for(const n of nodes){
+ const s=n.textContent.trim().replace(/^[📖💡]\s*/u,'');
+ if(/^H/.test(n.tagName)&&['본문','해설','질문','마무리 기도','기도'].includes(s)){section=s;continue}
+ if(!section&&n.tagName==='UL')flow.push(...[...n.children].map(x=>x.textContent.trim()));
+ if(section==='질문'&&/^[OU]L$/.test(n.tagName))qs.push(...[...n.children].map(x=>x.textContent.trim()));
+ if(section.includes('기도')&&!prayer&&n.tagName==='P')prayer=s.split(/(?<=[.!?])\s/)[0];
+ if(section==='본문'&&n.tagName==='P')for(const l of lines(n)){
+ const m=l.match(/^(\d+)\s+(.+)/);if(!m)continue;
+ const num=+m[1];if(num===1&&prev>=1)chapter=+chapter+1;prev=num;
+ verses.push({text:m[2],ref:chapter?book+' '+chapter+':'+num:d.passage});
+ }}
+ return {date:d.label.replace(/\s*큐티$/,''),range:d.passage,cover:d.theme||d.passage,verse:verses[0]?.text||'',ref:verses[0]?.ref||d.passage,topic:'10초 묵상',thought:flow[0]||'',question:qs[0]||'',prayer,verses,flow,qs,photos:[],edited:false}
+}
+function choose(reset=false){
+ let key=$('day').value;if(!key)return;
+ if(reset||!drafts.has(key))drafts.set(key,parse(docs.find(d=>d.key===key)));
+ data=drafts.get(key);current=0;edit();
+}
+$('day').onchange=()=>choose();$('reset').onclick=()=>{if(data&&confirm('이 날짜의 카드 문구와 사진을 원래대로 되돌릴까요?'))choose(true)};
+function edit(){
+ $('fields').replaceChildren();$('photo').value='';
+ document.querySelectorAll('nav button').forEach((b,i)=>b.setAttribute('aria-pressed',i===current));
+ function field(key,name,rows=0){
+ const l=document.createElement('label'),i=document.createElement(rows?'textarea':'input');l.textContent=name;if(rows)i.rows=rows;i.value=data[key];i.maxLength=rows?450:65;i.oninput=()=>{data[key]=i.value;draw()};l.append(i);$('fields').append(l)}
+ function pick(name,arr,act){
+ if(!arr.length)return;let s=document.createElement('select');s.add(new Option(name,''));arr.forEach((x,i)=>s.add(new Option((x.ref?x.ref+' · '+x.text:x).slice(0,45),i)));s.setAttribute('aria-label',name);s.onchange=()=>{if(s.value!==''){act(arr[+s.value]);edit()}};$('fields').append(s)}
+ if(current===0){field('date','날짜');field('range','성경 범위');field('cover','표지 문구',3)}
+ if(current===1){pick('본문에서 한 절 선택',data.verses,v=>{data.verse=v.text;data.ref=v.ref});field('verse','오늘의 한 절',5);field('ref','말씀 출처')}
+ if(current===2){pick('말씀의 흐름에서 선택',data.flow,v=>data.thought=v);field('topic','묵상 제목');field('thought','묵상 문구',5)}
+ if(current===3){pick('질문 선택',data.qs,v=>data.question=v);field('question','오늘의 질문',4);field('prayer','한 줄 기도',3)}
+ draw()
+}
+titles.forEach((x,i)=>{let b=document.createElement('button');b.textContent=(i+1)+' '+x;b.onclick=()=>{if(data){current=i;edit()}};document.querySelector('nav').append(b)});
+$('next').onclick=()=>{if(data){current=(current+1)%4;edit()}};
+const colors=[['#132c65','#bad7ff','#ffdd69','#f6f8ff'],['#12473e','#bde8d4','#f8da86','#f4faf3'],['#752d3f','#ffd3b5','#ffd578','#fff6ed']];
+function render(i,c){
+ let g=c.getContext('2d'),h=c.height=+$('ratio').value,[ink,soft,sun,paper]=colors[$('tone').selectedIndex],photo=data.photos[i],dark=!!photo||i===0||i===3,fg=dark?paper:ink,accent=dark?sun:ink;
+ let font=$('face').selectedIndex?'"AppleMyungjo","Batang",serif':'"Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif';
+ function type(sz,w=700,f=font){g.font=w+' '+sz+'px '+f}
+ function label(s,x,y,size,col=fg,align='left',max=885){type(size,700,'system-ui,sans-serif');g.textAlign=align;g.fillStyle=col;g.fillText(s,x,y,max)}
+ function dot(x,y,r,col){g.beginPath();g.arc(x,y,r,0,Math.PI*2);g.fillStyle=col;g.fill()}
+ g.fillStyle=dark?ink:paper;g.fillRect(0,0,1080,h);
+ if(photo){let k=Math.max(1080/photo.width,h/photo.height);g.drawImage(photo,(1080-photo.width*k)/2,(h-photo.height*k)/2,photo.width*k,photo.height*k);g.fillStyle='rgba(6,18,43,.68)';g.fillRect(0,0,1080,h)}
+ else{
+ dot(950,h-186,124,dark?soft:sun);dot(850,h-152,72,dark?sun:soft);
+ for(let k=0;k<3;k++){g.beginPath();g.moveTo(0,h-155+k*30);g.bezierCurveTo(360,h-340+k*85,620,h+50-k*80,1080,h-235+k*44);g.lineTo(1080,h);g.lineTo(0,h);g.closePath();g.fillStyle=[soft,dark?paper:ink,dark?ink:paper][k];g.fill()}
+ }
+ label('오늘도 주님과',82,104,36);label('0'+(i+1)+'   /   04',995,104,30,fg,'right');
+ g.fillStyle=fg;g.fillRect(84,142,912,2);
+ const section=[data.date+'   ·   매일성경','오늘의 한 절',data.topic,'오늘의 질문'][i];
+ label(section,85,232,39,accent);
+ let invalid='';
+ function block(s,top,bottom,start,weight){
+ let sz=Math.round(start*+$('scale').value/100),out,lh;
+ s=s.trim();if(!s){invalid='빈 문구를 입력해 주세요.';return}
+ for(;sz>=31;sz--){type(sz,weight);lh=sz*1.44;out=[];
+ for(let p of s.split('\n')){let line='';for(let word of p.split(/\s+/)){
+ let next=line?line+' '+word:word;
+ if(g.measureText(next).width>900){if(line)out.push(line);line='';for(let ch of word){if(g.measureText(line+ch).width>900){out.push(line);line=''}line+=ch}}else line=next
+ }out.push(line)}
+ if(lh*out.length<=bottom-top)break}
+ if(sz<31){invalid='문구가 깁니다. 줄이거나 세로형으로 바꿔 주세요.';return}
+ g.fillStyle=fg;g.textAlign='left';let y=(top+bottom-lh*out.length)/2+sz;
+ out.forEach((l,j)=>g.fillText(l,84,y+j*lh))
+ }
+ if(i===3){block(data.question,265,h*.55,66,800);label('한 줄 기도',85,h*.55+50,34,accent);block(data.prayer,h*.55+65,h-275,49,600)}
+ else {block([data.cover,data.verse,data.thought][i],265,h-370,[105,70,58][i],i===0?850:650);label(i===1?data.ref:data.range,85,h-310,38,accent)}
+ if(!photo){g.fillStyle=dark?ink:paper;g.fillRect(0,h-90,1080,90)}
+ label($('brand').value,82,h-44,30,fg,'left',380);label($('url').value.replace(/^https?:\/\//,''),997,h-44,24,fg,'right',505);
+ return invalid
+}
+function draw(){
+ if(!data)return;let issue=render(current,canvas);
+ $('caption').value=[data.date+' · '+data.range,data.cover,data.verse+' ('+data.ref+')',data.thought,data.question,data.prayer,$('brand').value+'\n'+$('url').value].filter(Boolean).join('\n\n');
+ say(issue||((current+1)+' / 4　'+titles[current]+' · 1080 × '+canvas.height+' px'),!!issue)
+}
+for(let id of ['ratio','tone','face','scale','brand','url'])$(id).oninput=draw;
+$('photo').onchange=async e=>{let file=e.target.files[0];if(!file||!data)return;let d=data,i=current;try{let img=await createImageBitmap(file);d.photos[i]?.close();d.photos[i]=img;draw()}catch{say('사진을 JPG 또는 PNG로 선택해 주세요.',true)}};
+$('clear').onclick=()=>{if(data){data.photos[current]?.close();data.photos[current]=null;$('photo').value='';draw()}};
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('caption').value);say('공유 문구를 복사했습니다.')}catch{$('caption').select();say('선택된 문구를 직접 복사해 주세요.')}};
+function download(blob,name){let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),30000)}
+function png(i){
+ const c=document.createElement('canvas');c.width=1080;let issue=render(i,c);if(issue)throw Error((i+1)+'장 '+issue);
+ let name='QT-'+$('day').value+'-0'+(i+1)+'.png';
+ return new Promise((ok,no)=>c.toBlob(b=>b?ok(new File([b],name,{type:'image/png'})):no(Error('이미지 생성 실패'))))
+}
+// Store PNGs uncompressed in a ZIP archive.
+async function zip(files){
+ const chunks=[],dir=[],u16=n=>[n&255,n>>>8&255],u32=n=>[...u16(n),...u16(n>>>16)];
+ let offset=0,size=0;
+ for(const file of files){
+ let bytes=new Uint8Array(await file.arrayBuffer()),name=new TextEncoder().encode(file.name),crc=-1;
+ for(const b of bytes){crc^=b;for(let j=0;j<8;j++)crc=(crc>>>1)^((crc&1)?0xedb88320:0)}
+ let core=[20,0,0,8,0,0,0,0,33,0,...u32(~crc),...u32(bytes.length),...u32(bytes.length),...u16(name.length),0,0];
+ let local=new Uint8Array([80,75,3,4,...core,...name]),entry=new Uint8Array([80,75,1,2,20,0,...core,...Array(10).fill(0),...u32(offset),...name]);
+ chunks.push(local,bytes);dir.push(entry);offset+=local.length+bytes.length;size+=entry.length
+ }
+ return new Blob([...chunks,...dir,new Uint8Array([80,75,5,6,0,0,0,0,...u16(files.length),...u16(files.length),...u32(size),...u32(offset),0,0])],{type:'application/zip'})
+}
+for(const id of ['save','all','share'])$(id).onclick=async()=>{
+ if(!data)return;
+ try{
+ if(id==='all'){let files=await Promise.all(titles.map((_,i)=>png(i)));download(await zip(files),'QT-'+files[0].name.slice(3,-7)+'.zip');say('카드 4장을 ZIP으로 저장 요청했습니다.');return}
+ let f=await png(current);
+ if(id==='share'&&navigator.canShare?.({files:[f]})){await navigator.share({files:[f]});return}
+ download(f,f.name);say(id==='share'?'이 기기는 직접 공유를 지원하지 않아 PNG로 저장합니다.':'PNG 저장을 요청했습니다.')
+ }catch(e){if(e.name!=='AbortError')say(e.message,true)}
+};
+$('back').onclick=e=>{if(document.referrer.startsWith(location.origin+location.pathname.replace(/[^/]+$/,''))&&history.length>1){e.preventDefault();history.back()}};
+</script></body></html>

@@ -112,22 +112,23 @@
   const readingBody = document.getElementById('reading-body');
   const readingTitle = document.getElementById('reading-title');
 
-  async function saveReadingCards(key, editor) {
+  async function saveReadingCards(key) {
       let data;
       const settings={ratio:1350,scale:100,brand:'상암교회 고등부',url:new URL('./q/',location.href).href};
       const $=id=>({value:settings[id],selectedIndex:0});
     const colors=[['#2147c4','#bad7ff','#ffdd69','#f6f8ff'],['#12473e','#bde8d4','#f8da86','#f4faf3'],['#752d3f','#ffd3b5','#ffd578','#fff6ed']];
     const panel = document.createElement('dialog');
-    panel.style.cssText='width:min(430px,94vw);border:0;border-radius:20px;color:#142651;padding:20px;max-height:90dvh';
-    panel.innerHTML = `<button type="button" style="float:right;border:0;border-radius:9px;padding:6px 12px;cursor:pointer">닫기</button>
-    <strong>청소년 암미큐티</strong><p role="status">말씀 카드 4장을 만드는 중입니다.</p>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"></div>
-    <p style="margin-bottom:0"><a>문구와 디자인 직접 편집</a></p>`;
-    const status=panel.querySelector('p'),grid=panel.querySelector('div');
-    panel.querySelector('a').href=editor;
-    const urls=[];
+    panel.style.cssText='width:min(370px,92vw);padding:24px;border:0;border-radius:22px;color:#142651;text-align:center;box-shadow:0 16px 60px #0f204c35';
+    panel.setAttribute('aria-label','다운로드하시겠습니까?');
+    panel.innerHTML=`<strong style="font-size:20px">다운로드하시겠습니까?</strong>
+      <p role="status" style="font-size:15px;margin:12px 0 20px">이미지를 준비하고 있습니다.</p>
+      <div style="display:flex;gap:10px">
+      <button type="button" style="flex:1;border:0;border-radius:12px;background:#eef2fa;color:#22375d;padding:12px;cursor:pointer">취소</button>
+      <a aria-disabled="true" style="flex:1;border-radius:12px;background:#2147c4;color:white;padding:12px;font-weight:700;text-decoration:none;opacity:.5">다운로드</a></div>`;
+    const status=panel.querySelector('p'),ok=panel.querySelector('a');
+    let url;
     panel.querySelector('button').onclick=()=>panel.close();
-    panel.onclose=()=>{panel.remove();setTimeout(()=>urls.forEach(u=>URL.revokeObjectURL(u)),30000)};
+    panel.onclose=()=>{panel.remove();if(url)setTimeout(()=>URL.revokeObjectURL(url),60000)};
     document.body.append(panel);panel.showModal();
     try {
       const d=JSON.parse(document.getElementById('site-data').textContent).find(x=>x.key===key);
@@ -142,33 +143,32 @@
       const files=await Promise.all(['표지','말씀','묵상','질문'].map(async(label,i)=>{
         const canvas=document.createElement('canvas');canvas.width=1080;
         const issue=render(i,canvas);
-        if(issue)throw Error((i+1)+'장에 필요한 문구를 확인해 주세요. 아래 편집기에서 보완할 수 있습니다.');
-        context.drawImage(canvas,0,i*1350);
-        return encode(canvas,'AMMI-'+key+'-0'+(i+1)+'.png');
+        if(issue)return null;
+        return {canvas,i};
       }));
       if(!panel.open)return;
-      function add(file,title,preview){
-        const a=document.createElement('a');a.download=file.name;a.href=URL.createObjectURL(file);urls.push(a.href);
-        a.style.cssText='text-align:center;color:#2147c4;font-size:14px;font-weight:700;text-decoration:none;background:#eef3ff;border-radius:10px;padding:6px';
-        if(preview){const img=document.createElement('img');img.src=a.href;img.style.cssText='display:block;width:100%;border-radius:6px';img.alt=title;a.append(img)}
-        a.append(title);grid.append(a);return a;
-      }
-      files.forEach((f,i)=>add(f,['표지','말씀','묵상','질문'][i]+' 저장',true));
-      let shared=false;
-      if((/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||navigator.maxTouchPoints>1)&&navigator.canShare?.({files})){
-        status.textContent='저장 메뉴에서 이미지 저장을 선택하거나 원하는 카드를 눌러 주세요.';
-        try {await navigator.share({files});shared=true}
-        catch(e){if(e.name==='AbortError')shared=true}
-      }
+      const valid=files.filter(Boolean);
+      if(!valid.length)throw Error('이 날짜에는 저장할 카드 원고가 없습니다.');
+      combined.height=1350*valid.length;
+      valid.forEach(({canvas},i)=>context.drawImage(canvas,0,i*1350));
+      const image=await encode(combined,'AMMI-'+key+'.png');
+      const ios=/iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+      const pictures=ios?await Promise.all(valid.map(({canvas,i})=>encode(canvas,'AMMI-'+key+'-0'+(i+1)+'.png'))):[];
       if(!panel.open)return;
-      const merged=add(await encode(combined,'AMMI-'+key+'.png'),'긴 이미지 저장',false);
-      if(!panel.open)return;
-      if(!shared){
-        status.textContent='4장을 이어 붙인 PNG 저장을 요청했습니다. 개별 저장은 아래 카드를 누르거나 길게 눌러 주세요.';
-        merged.click();
+      url=URL.createObjectURL(image);
+      ok.href=url;ok.download=image.name;ok.style.opacity='1';ok.removeAttribute('aria-disabled');
+      const notice=valid.length<4?'원고가 있는 '+valid.length+'장만 저장됩니다. ':'';
+      const direct=()=>{status.textContent=notice+d.label+' · PNG 이미지 1장';ok.onclick=()=>{setTimeout(()=>panel.close(),150)}};
+      direct();
+      if(ios&&navigator.canShare?.({files:pictures})){
+        status.textContent=notice+'다음 화면에서 ‘이미지 저장’을 눌러 사진 앱에 넣어 주세요.';
+        ok.onclick=async e=>{
+          e.preventDefault();
+          try{await navigator.share({files:pictures});panel.close()}
+          catch(err){if(err.name==='AbortError'){panel.close();return}direct();status.textContent='사진 공유가 제한되어 있습니다. 다운로드를 눌러 PNG로 저장하세요.'}
+        };
       }
-      if(panel.open)add(new File([await zip(files)],'AMMI-'+key+'.zip',{type:'application/zip'}),'4장 ZIP 저장',false);
-    } catch(e){status.textContent=e.message}
+    }catch(e){status.textContent=e.message;ok.hidden=true}
 function parse(d){
  const t=document.createElement('template');t.innerHTML=d.html;
  const nodes=[...t.content.children],lines=n=>n.innerHTML.split(/<br\s*\/?>/i).map(x=>{let z=document.createElement('template');z.innerHTML=x;return z.content.textContent.trim()});
@@ -225,38 +225,26 @@ function render(i,c){
  return invalid
 }
 
-async function zip(files){
- const chunks=[],dir=[],u16=n=>[n&255,n>>>8&255],u32=n=>[...u16(n),...u16(n>>>16)];
- let offset=0,size=0;
- for(const file of files){
- let bytes=new Uint8Array(await file.arrayBuffer()),name=new TextEncoder().encode(file.name),crc=-1;
- for(const b of bytes){crc^=b;for(let j=0;j<8;j++)crc=(crc>>>1)^((crc&1)?0xedb88320:0)}
- let core=[20,0,0,8,0,0,0,0,33,0,...u32(~crc),...u32(bytes.length),...u32(bytes.length),...u16(name.length),0,0];
- let local=new Uint8Array([80,75,3,4,...core,...name]),entry=new Uint8Array([80,75,1,2,20,0,...core,...Array(10).fill(0),...u32(offset),...name]);
- chunks.push(local,bytes);dir.push(entry);offset+=local.length+bytes.length;size+=entry.length
- }
- return new Blob([...chunks,...dir,new Uint8Array([80,75,5,6,0,0,0,0,...u16(files.length),...u16(files.length),...u32(size),...u32(offset),0,0])],{type:'application/zip'})
-}
-
   }
   function cardLink(inReader) {
-    const a = document.createElement('a');
+    const a = document.createElement('button');
+    a.type='button';
     a.className = 'button ammi-make';
     a.style.cssText = 'display:inline-block;margin:12px 0;padding:10px 18px;background:#2147c4;color:white;border-radius:12px;text-decoration:none;font:700 16px/1.6 system-ui';
     a.textContent = inReader ? '이 말씀으로 카드 만들기' : '큐티 카드 만들기';
-    a.href = './cards.html';
+    a.style.border='1px solid #7798ff';a.style.cursor='pointer';
     a.addEventListener('click', event => {
-      if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+
       event.preventDefault();
       const key=(inReader?location.hash:document.getElementById('today').hash).split('/').pop();
-      saveReadingCards(key,'./cards.html?date='+encodeURIComponent(key));
+      saveReadingCards(key);
     });
     if (inReader) {
       function updateCardDate() {
         const date = location.hash.split('/').pop();
         a.hidden = !/^\d{2}-\d{2}$/.test(date);
         a.style.display = a.hidden ? 'none' : 'inline-block';
-        a.href = './cards.html?date=' + encodeURIComponent(date);
+
       }
       window.addEventListener('hashchange', updateCardDate);
       updateCardDate();

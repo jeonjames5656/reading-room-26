@@ -26,6 +26,7 @@
     <button id="sample" type="button">예문으로 써 보기</button>
     <button id="resume" type="button" hidden></button></div>
   <p id="status" role="status"></p>
+  <p><small>영한 뜻풀이: <a href="https://ko.wiktionary.org/">한국어 위키낱말사전</a> (<a href="./dict/LICENSE.md">CC BY-SA 4.0</a>)</small></p>
 </section>
 
 <main id="reader" hidden>
@@ -38,7 +39,7 @@
 <dialog id="settings">
   <form method="dialog">
     <h2>연결 설정</h2>
-    <p class="muted">Apps Script 웹 앱을 연결하면 한국어 뜻·번역·구문 설명이 나옵니다. 입력한 값은 이 브라우저에만 저장됩니다.</p>
+    <p class="muted">Apps Script 웹 앱을 연결하면 문장 번역과 문맥에 맞는 뜻, AI 구문 설명이 나옵니다. 입력한 값은 이 브라우저에만 저장됩니다.</p>
     <label>웹 앱 URL <input id="apiUrl" type="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off"></label>
     <label>접속 비밀번호 <input id="apiPassword" type="password" autocomplete="off"></label>
     <p id="settingsStatus" role="status"></p>

@@ -1,5 +1,6 @@
 import { splitSentences, paragraphsFromText, paragraphsFromPdf } from './text.js';
 import { localPoints } from './syntax.js';
+import { koreanMeaning } from './dict.js';
 
 const $ = id => document.getElementById(id);
 const PREFIX = 'english-reader:';
@@ -120,8 +121,11 @@ const words = new Map();
 async function lookup(word, index) {
   const text = sentences[index].text;
   const inSentence = item => item?.words?.find(w => norm(w.text) === norm(word));
-  const ready = inSentence(analyses.get(text)) || (pending.has(text) && inSentence(await pending.get(text).catch(() => null)));
+  const ready = inSentence(analyses.get(text));
   if (ready) return ready;
+  // 앱에 담긴 영한사전을 먼저 보고, 없는 단어만 서버나 영영사전에 묻습니다.
+  const local = await koreanMeaning(word).catch(() => null);
+  if (local) return local;
   const key = connected() ? 'w:' + norm(word) + '|' + text : 'en:' + norm(word);
   if (words.has(key)) return words.get(key);
   const job = connected()
@@ -134,7 +138,7 @@ async function lookup(word, index) {
   job.catch(() => words.delete(key));
   return job;
 }
-// 연결 전에는 무료 영영사전(dictionaryapi.dev)을 씁니다.
+// 영한사전에 없는 단어는 연결 전이면 무료 영영사전(dictionaryapi.dev)을 씁니다.
 async function englishMeaning(word) {
   const base = norm(word).replace(/'s$/, '');
   const response = await fetch('https://api.dictionaryapi.dev/api/v2/entries/en/' + encodeURIComponent(base), {
@@ -218,12 +222,18 @@ function showTip(node, delay) {
     };
     draw(el('b', '', word), el('p', 'muted', '뜻을 찾는 중…'));
     try {
-      const found = await lookup(word, Number(node.closest('.s').dataset.i));
-      const lines = [el('b', '', found.lemma && norm(found.lemma) !== norm(word) ? `${word} → ${found.lemma}` : word),
-        el('small', '', ' ' + [found.pos, found.ipa].filter(Boolean).join(' ')), el('p', '', found.meaning)];
-      if (found.others) lines.push(el('p', 'muted', found.others));
-      if (found.source) lines.push(el('small', '', found.source));
-      draw(...lines);
+      const index = Number(node.closest('.s').dataset.i);
+      const fill = found => {
+        const lines = [el('b', '', found.lemma && norm(found.lemma) !== norm(word) ? `${word} → ${found.lemma}` : word),
+          el('small', '', ' ' + [found.pos, found.ipa].filter(Boolean).join(' ')), el('p', '', found.meaning)];
+        if (found.others) lines.push(el('p', 'muted', found.others));
+        if (found.source) lines.push(el('small', '', found.source));
+        draw(...lines);
+      };
+      fill(await lookup(word, index));
+      // 문장 분석이 진행 중이었다면, 끝난 뒤 문맥에 맞는 뜻으로 바꿉니다.
+      const job = pending.get(sentences[index].text);
+      if (job && await job.catch(() => null)) fill(await lookup(word, index));
     } catch (error) {
       draw(el('b', '', word), el('p', 'muted', error.message === 'not_found' ? '사전에서 찾지 못했습니다.' : messageOf(error)));
     }

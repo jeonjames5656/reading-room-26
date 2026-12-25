@@ -1,0 +1,427 @@
+import { splitSentences, paragraphsFromText, paragraphsFromPdf } from './text.js';
+import { localPoints } from './syntax.js';
+
+const $ = id => document.getElementById(id);
+const PREFIX = 'english-reader:';
+const WORD = /[A-Za-zÀ-ÖØ-öø-ÿ]+(?:['’-][A-Za-zÀ-ÖØ-öø-ÿ]+)*/g;
+const BATCH = 3;
+const SAMPLE = `Never had she seen a library in which so many people were reading in silence. Having closed the door behind her, she walked slowly between the shelves, wondering what secrets the old books might hold.
+
+It was the smallest book that caught her attention. Had she arrived a day later, she would never have found it. The more she read, the more she realized that the story was not about a king, but about her own family.`;
+const ERRORS = {
+  wrong_password: '접속 비밀번호가 맞지 않습니다. 연결 설정을 확인해 주세요.',
+  setup_required: 'Apps Script에서 readerSetup을 먼저 실행해 주세요.',
+  not_connected: '연결 설정을 마치면 한국어 번역이 나옵니다.',
+};
+const NOTICES = {
+  no_key: 'AI 키가 없어 구글 번역으로 보여 드립니다. 구문은 자동 추정입니다.',
+  quota: 'AI 사용 한도를 넘어 구글 번역으로 보여 드립니다. 구문은 자동 추정입니다.',
+  ai_error: 'AI가 응답하지 않아 구글 번역으로 보여 드립니다. 구문은 자동 추정입니다.',
+};
+
+const el = (tag, className, text) => {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text != null) node.textContent = text;
+  return node;
+};
+
+/* 저장 공간: 책과 분석 결과는 이 브라우저의 IndexedDB에만 둡니다. */
+const dbReady = new Promise(resolve => {
+  try {
+    const open = indexedDB.open('english-reader', 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('kv');
+    open.onsuccess = () => resolve(open.result);
+    open.onerror = () => resolve(null);
+  } catch { resolve(null); }
+});
+async function store(mode, run) {
+  const db = await dbReady;
+  if (!db) return undefined;
+  return new Promise(resolve => {
+    try {
+      const request = run(db.transaction('kv', mode).objectStore('kv'));
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => resolve(undefined);
+    } catch { resolve(undefined); }
+  });
+}
+const load = key => store('readonly', s => s.get(key));
+const keep = (key, value) => store('readwrite', s => s.put(value, key));
+const setting = (key, value) => {
+  try {
+    if (value === undefined) return localStorage.getItem(PREFIX + key) || '';
+    localStorage.setItem(PREFIX + key, value);
+  } catch { /* 저장이 막혀 있어도 읽기는 됩니다. */ }
+  return '';
+};
+
+/* API */
+const connected = () => Boolean(setting('url') && setting('password'));
+async function api(payload) {
+  if (!connected()) throw new Error('not_connected');
+  const response = await fetch(setting('url'), {
+    method: 'POST', credentials: 'omit', redirect: 'follow',
+    headers: { 'Content-Type': 'text/plain' },
+    body: JSON.stringify({ ...payload, password: setting('password') }),
+    signal: AbortSignal.timeout(90000),
+  });
+  if (!response.ok) throw new Error('request_failed');
+  const result = await response.json();
+  if (!result.ok) throw new Error(result.error || 'request_failed');
+  return result;
+}
+const messageOf = error => ERRORS[error.message] || '연결하지 못했습니다. 잠시 뒤 다시 눌러 주세요.';
+
+/* 문장 분석: 누른 문장과 바로 뒤 문장들을 함께 요청해 미리 준비합니다. */
+let sentences = [];
+let version = 0;
+const analyses = new Map();
+const pending = new Map();
+
+async function analyze(index) {
+  const text = sentences[index].text;
+  if (analyses.has(text)) return analyses.get(text);
+  if (pending.has(text)) return pending.get(text);
+  const mine = version;
+  const job = (async () => {
+    const saved = await load('a:' + text);
+    if (saved) { analyses.set(text, saved); return saved; }
+    const batch = [text];
+    let size = text.length;
+    for (let i = index + 1; i < sentences.length && batch.length < BATCH; i++) {
+      const next = sentences[i].text;
+      if (analyses.has(next) || pending.has(next) || batch.includes(next)) break;
+      if ((size += next.length) > 1200) break;
+      batch.push(next);
+    }
+    const context = sentences.slice(Math.max(0, index - 2), index).map(s => s.text).join(' ');
+    const request = api({ action: 'analyze', sentences: batch, context });
+    const each = i => request.then(result => {
+      const item = { ...result.sentences[i], mode: result.mode, notice: result.notice };
+      if (mine === version) analyses.set(batch[i], item);
+      if (result.mode === 'ai') keep('a:' + batch[i], item);
+      return item;
+    });
+    batch.slice(1).forEach((next, i) => {
+      const extra = each(i + 1).finally(() => pending.delete(next));
+      extra.catch(() => {});
+      pending.set(next, extra);
+    });
+    return each(0);
+  })().finally(() => pending.delete(text));
+  pending.set(text, job);
+  return job;
+}
+
+/* 단어 뜻 */
+const norm = word => word.toLowerCase().replace(/’/g, "'");
+const words = new Map();
+async function lookup(word, index) {
+  const text = sentences[index].text;
+  const inSentence = item => item?.words?.find(w => norm(w.text) === norm(word));
+  const ready = inSentence(analyses.get(text)) || (pending.has(text) && inSentence(await pending.get(text).catch(() => null)));
+  if (ready) return ready;
+  const key = connected() ? 'w:' + norm(word) + '|' + text : 'en:' + norm(word);
+  if (words.has(key)) return words.get(key);
+  const job = connected()
+    ? load(key).then(saved => saved || api({ action: 'word', word, sentence: text }).then(r => {
+      if (r.mode === 'ai') keep(key, r.word);
+      return r.word;
+    }))
+    : englishMeaning(word);
+  words.set(key, job);
+  job.catch(() => words.delete(key));
+  return job;
+}
+// 연결 전에는 무료 영영사전(dictionaryapi.dev)을 씁니다.
+async function englishMeaning(word) {
+  const base = norm(word).replace(/'s$/, '');
+  const response = await fetch('https://api.dictionaryapi.dev/api/v2/entries/en/' + encodeURIComponent(base), {
+    credentials: 'omit', signal: AbortSignal.timeout(10000),
+  });
+  if (response.status === 404) throw new Error('not_found');
+  if (!response.ok) throw new Error('request_failed');
+  const entry = (await response.json())[0];
+  const [first, ...rest] = entry.meanings;
+  return {
+    lemma: entry.word, pos: first.partOfSpeech, ipa: entry.phonetic || entry.phonetics?.find(p => p.text)?.text || '',
+    meaning: first.definitions[0].definition,
+    others: rest.slice(0, 2).map(m => `${m.partOfSpeech}: ${m.definitions[0].definition}`).join(' / '),
+    source: '영영사전 · 연결 설정을 마치면 한국어로 나옵니다',
+  };
+}
+
+/* 화면 그리기 */
+function render(doc) {
+  version++;
+  analyses.clear(); pending.clear(); words.clear();
+  sentences = [];
+  const fragment = document.createDocumentFragment();
+  for (const paragraph of doc.paragraphs) {
+    if (paragraph.page) fragment.append(el('div', 'page', `${paragraph.page}쪽`));
+    const p = el('p');
+    for (const part of splitSentences(paragraph.text)) {
+      const span = el('span', 's', part);
+      span.dataset.i = sentences.length;
+      sentences.push({ text: part.trim(), node: span });
+      p.append(span);
+    }
+    fragment.append(p);
+  }
+  $('text').replaceChildren(fragment);
+  $('start').hidden = true;
+  $('reader').hidden = false;
+  document.title = `${doc.name} | 영어책 독서 도우미`;
+}
+
+// 단어 표시는 마우스가 지나간 문장에만 만들어 긴 책도 느려지지 않게 합니다.
+function wrapWords(node) {
+  if (node.dataset.wrapped) return;
+  node.dataset.wrapped = '1';
+  const text = node.textContent;
+  const parts = [];
+  let end = 0;
+  for (const match of text.matchAll(WORD)) {
+    parts.push(text.slice(end, match.index), el('span', 'w', match[0]));
+    end = match.index + match[0].length;
+  }
+  node.replaceChildren(...parts, text.slice(end));
+}
+
+let tipTimer = 0;
+let tipWord = null;
+function hideTip() {
+  clearTimeout(tipTimer);
+  tipWord?.classList.remove('on');
+  tipWord = null;
+  $('tip').hidden = true;
+}
+function showTip(node, delay) {
+  if (node === tipWord) return;
+  hideTip();
+  tipWord = node;
+  tipTimer = setTimeout(async () => {
+    const word = node.textContent;
+    node.classList.add('on');
+    const draw = (...children) => {
+      if (tipWord !== node) return;
+      const tip = $('tip');
+      tip.replaceChildren(...children);
+      tip.style.left = '8px';
+      tip.hidden = false;
+      const at = node.getClientRects()[0];
+      if (!at) return;
+      const box = tip.getBoundingClientRect();
+      tip.style.left = Math.max(8, Math.min(at.left, innerWidth - box.width - 8)) + 'px';
+      tip.style.top = (at.top - box.height - 8 > 0 ? at.top - box.height - 8 : at.bottom + 8) + 'px';
+    };
+    draw(el('b', '', word), el('p', 'muted', '뜻을 찾는 중…'));
+    try {
+      const found = await lookup(word, Number(node.closest('.s').dataset.i));
+      const lines = [el('b', '', found.lemma && norm(found.lemma) !== norm(word) ? `${word} → ${found.lemma}` : word),
+        el('small', '', ' ' + [found.pos, found.ipa].filter(Boolean).join(' ')), el('p', '', found.meaning)];
+      if (found.others) lines.push(el('p', 'muted', found.others));
+      if (found.source) lines.push(el('small', '', found.source));
+      draw(...lines);
+    } catch (error) {
+      draw(el('b', '', word), el('p', 'muted', error.message === 'not_found' ? '사전에서 찾지 못했습니다.' : messageOf(error)));
+    }
+  }, delay);
+}
+
+let shown = '';
+async function showSentences(indexes) {
+  const id = indexes.join(',');
+  if (id === shown) return;
+  shown = id;
+  document.querySelectorAll('.s.on').forEach(n => n.classList.remove('on'));
+  indexes.forEach(i => sentences[i].node.classList.add('on'));
+  setting('position', String(indexes[0]));
+  const items = indexes.map(() => el('div', 'item'));
+  $('panel').replaceChildren(...items);
+  $('panel').scrollTop = 0;
+  indexes.forEach((i, n) => drawItem(items[n], sentences[i].text, null));
+  for (const [n, i] of indexes.entries()) {
+    if (shown !== id) return;
+    try {
+      const result = await analyze(i);
+      if (shown === id) drawItem(items[n], sentences[i].text, result);
+    } catch (error) {
+      if (shown === id) drawItem(items[n], sentences[i].text, { error: messageOf(error) });
+      shown = shown === id ? '' : shown; // 다시 누르면 재시도합니다.
+      if (n < indexes.length - 1) items.slice(n + 1).forEach((item, k) => drawItem(item, sentences[indexes[n + 1 + k]].text, { error: messageOf(error) }));
+      return;
+    }
+  }
+}
+
+function drawItem(box, text, result) {
+  const nodes = [el('p', 'src', text), el('h3', '', '번역')];
+  if (!result) nodes.push(el('p', 'muted', '번역하는 중…'));
+  else if (result.error) nodes.push(el('p', 'muted', result.error));
+  else nodes.push(el('p', 'ko', result.translation));
+  if (result?.structure) nodes.push(el('h3', '', '문장 뼈대'), el('p', '', result.structure));
+  const ai = result?.mode === 'ai';
+  const points = ai ? result.points : localPoints(text);
+  if (points.length || result) nodes.push(el('h3', '', ai ? '주의할 구문' : '주의할 구문 (자동 추정)'));
+  for (const point of points) {
+    const card = el('div', 'point');
+    card.append(el('b', '', point.title), el('br'), el('q', '', point.phrase), el('p', '', point.explain));
+    nodes.push(card);
+  }
+  if (!points.length && result) nodes.push(el('p', 'muted', '특별히 주의할 구문을 찾지 못했습니다.'));
+  if (result?.notice) nodes.push(el('small', '', NOTICES[result.notice] || ''));
+  box.replaceChildren(...nodes);
+}
+
+/* 마우스와 터치 */
+const article = $('text');
+const wordAt = event => {
+  const sentence = event.target.closest?.('.s');
+  if (!sentence) return null;
+  wrapWords(sentence);
+  return document.elementFromPoint(event.clientX, event.clientY)?.closest('.w');
+};
+article.addEventListener('pointermove', event => {
+  if (event.pointerType === 'touch' || event.buttons) return;
+  const word = wordAt(event);
+  if (word) showTip(word, 180); else hideTip();
+});
+article.addEventListener('pointerleave', event => { if (event.pointerType !== 'touch') hideTip(); });
+article.addEventListener('pointerdown', event => { if (event.pointerType !== 'touch') hideTip(); });
+article.addEventListener('click', event => {
+  if (!getSelection().isCollapsed) return;
+  const sentence = event.target.closest('.s');
+  if (!sentence) { hideTip(); return; }
+  const word = wordAt(event);
+  showSentences([Number(sentence.dataset.i)]);
+  if (word) showTip(word, 0);
+});
+let selectTimer = 0;
+document.addEventListener('selectionchange', () => {
+  clearTimeout(selectTimer);
+  selectTimer = setTimeout(() => {
+    const selection = getSelection();
+    if (selection.isCollapsed || !selection.rangeCount) return;
+    const range = selection.getRangeAt(0);
+    if (!article.contains(range.commonAncestorContainer)) return;
+    const picked = sentences.flatMap((s, i) => {
+      if (!range.intersectsNode(s.node)) return [];
+      const part = document.createRange();
+      part.selectNodeContents(s.node);
+      if (part.compareBoundaryPoints(Range.START_TO_START, range) < 0) part.setStart(range.startContainer, range.startOffset);
+      if (part.compareBoundaryPoints(Range.END_TO_END, range) > 0) part.setEnd(range.endContainer, range.endOffset);
+      return /\w/.test(part.toString()) ? [i] : [];
+    });
+    if (picked.length) showSentences(picked.slice(0, 8));
+  }, 450);
+});
+
+let scrollTimer = 0;
+addEventListener('scroll', () => {
+  hideTip();
+  clearTimeout(scrollTimer);
+  if (!$('follow').checked || $('reader').hidden) return;
+  scrollTimer = setTimeout(() => {
+    if (!getSelection().isCollapsed) return;
+    // 화면 위쪽 1/3 지점에 온 문장을 고릅니다.
+    const line = innerHeight / 3;
+    const box = article.getBoundingClientRect();
+    for (const dy of [0, 20, 40, 60]) {
+      const hit = document.elementFromPoint(box.left + box.width * 0.3, line + dy)?.closest('.s');
+      if (hit) { showSentences([Number(hit.dataset.i)]); return; }
+    }
+  }, 600);
+}, { passive: true });
+$('follow').checked = setting('follow') === '1';
+$('follow').addEventListener('change', () => setting('follow', $('follow').checked ? '1' : '0'));
+
+/* 글 열기 */
+const say = text => { $('status').textContent = text; };
+let busy = false;
+async function open(name, getParagraphs) {
+  if (busy) return;
+  busy = true;
+  try {
+    const paragraphs = await getParagraphs();
+    if (!paragraphs.some(p => /[A-Za-z]/.test(p.text))) {
+      say('영어 글자를 찾지 못했습니다. 사진으로 스캔한 PDF라면 글자를 읽을 수 없습니다.');
+      return;
+    }
+    const doc = { name, paragraphs };
+    shown = '';
+    setting('position', '0');
+    render(doc);
+    scrollTo(0, 0);
+    say('');
+    await keep('doc', doc);
+  } catch (error) {
+    console.error(error);
+    say(error?.name === 'PasswordException' ? '암호가 걸린 PDF는 열 수 없습니다.' : '파일을 열지 못했습니다. 다른 파일인지 확인해 주세요.');
+  } finally { busy = false; }
+}
+function openFile(file) {
+  if (!file) return;
+  say('파일을 읽는 중…');
+  const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+  open(file.name, async () => isPdf
+    ? paragraphsFromPdf(new Uint8Array(await file.arrayBuffer()), (n, all) => say(`PDF 읽는 중… ${n} / ${all}쪽`))
+    : paragraphsFromText(await file.text()));
+}
+$('file').addEventListener('change', event => { openFile(event.target.files[0]); event.target.value = ''; });
+for (const type of ['dragover', 'dragleave', 'drop']) $('drop').addEventListener(type, event => {
+  event.preventDefault();
+  $('drop').classList.toggle('over', type === 'dragover');
+  if (type === 'drop') openFile(event.dataTransfer.files[0]);
+});
+$('read').addEventListener('click', () => {
+  if (!$('paste').value.trim()) { say('영어 글을 먼저 붙여 넣어 주세요.'); return; }
+  open('붙여 넣은 글', () => paragraphsFromText($('paste').value));
+});
+$('sample').addEventListener('click', () => open('예문', () => paragraphsFromText(SAMPLE)));
+
+async function offerResume() {
+  const doc = await load('doc');
+  $('resume').hidden = !doc;
+  if (!doc) return;
+  $('resume').textContent = `이어 읽기: ${doc.name}`;
+  $('resume').onclick = () => {
+    shown = '';
+    render(doc);
+    const last = sentences[Number(setting('position'))];
+    if (last) { last.node.scrollIntoView({ block: 'center' }); last.node.classList.add('on'); }
+  };
+}
+$('openNew').addEventListener('click', () => {
+  hideTip();
+  $('reader').hidden = true;
+  $('start').hidden = false;
+  scrollTo(0, 0);
+  offerResume();
+});
+offerResume();
+
+/* 연결 설정 */
+$('openSettings').addEventListener('click', () => {
+  $('apiUrl').value = setting('url');
+  $('apiPassword').value = setting('password');
+  $('settingsStatus').textContent = '';
+  $('settings').showModal();
+});
+$('save').addEventListener('click', async () => {
+  const url = $('apiUrl').value.trim();
+  const status = $('settingsStatus');
+  if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(url)) {
+    status.textContent = '주소는 https://script.google.com으로 시작하고 /exec로 끝나야 합니다.';
+    return;
+  }
+  setting('url', url);
+  setting('password', $('apiPassword').value.trim());
+  analyses.clear(); words.clear(); shown = '';
+  status.textContent = '확인하는 중…';
+  try {
+    const result = await api({ action: 'ping' });
+    status.textContent = result.ai ? '연결되었습니다. 번역과 AI 구문 설명을 쓸 수 있습니다.' : '연결되었습니다. AI 키가 없어 번역만 됩니다.';
+  } catch (error) { status.textContent = messageOf(error); }
+});

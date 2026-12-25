@@ -535,6 +535,7 @@ function render(i,c){
   }
 
   function displayCount(count) {
+    lastCheck = count === null ? 0 : Date.now();
     const message = count === null ? '오늘 완료 인원을 불러오지 못했습니다.' : '오늘 ' + count + '명 큐티 완료';
     panels.forEach(panel => { panel.querySelector('[data-qt-count]').textContent = message; });
   }
@@ -543,7 +544,7 @@ function render(i,c){
     const response = await fetch(url, {
       credentials: 'omit',
       redirect: 'follow',
-      signal: AbortSignal.timeout(15000),
+      ...(typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' ? {signal: AbortSignal.timeout(20000)} : {}),
       ...options,
     });
     if (!response.ok) throw new Error('request_failed');
@@ -553,17 +554,51 @@ function render(i,c){
     return result;
   }
 
+  let checking = false;
+  let lastCheck = 0;
   async function refreshCount() {
+    if (checking || busy) return;
+    checking = true;
     const id = ++version;
     try {
-      const count = new URL(QT_API_URL);
-      count.searchParams.set('_', String(Date.now()));
-      const result = await request(count);
-      if (id === version) displayCount(result.count);
-    } catch (error) {
-      if (id === version) displayCount(null);
+      if (!lastCheck) panels.forEach(panel => {
+        panel.querySelector('[data-qt-count]').textContent = '오늘 완료 인원을 확인 중입니다.';
+      });
+      for (let attempt=0; attempt<2; attempt++) {
+        if (id !== version) return;
+        try {
+          const count = new URL(QT_API_URL);
+          count.searchParams.set('_', String(Date.now()));
+          const result = await request(count);
+          if (id === version) displayCount(result.count);
+          return;
+        } catch {
+          if (id !== version) return;
+          if (!attempt && navigator.onLine !== false) {
+            await new Promise(resolve => setTimeout(resolve, 1500));
+            continue;
+          }
+          displayCount(null);
+          panels.forEach(panel => {
+            const retry = document.createElement('button');
+            retry.type = 'button';
+            retry.textContent = '다시 불러오기';
+            retry.onclick = refreshCount;
+            panel.querySelector('[data-qt-count]').append(' ', retry);
+          });
+          return;
+        }
+      }
+    } finally {
+      if (id === version) checking = false;
     }
   }
+  function resumeCount() {
+    if (!document.hidden && Date.now() - lastCheck > 60000) refreshCount();
+  }
+  window.addEventListener('online', resumeCount);
+  document.addEventListener('visibilitychange', resumeCount);
+  window.addEventListener('pageshow', event => { if (event.persisted) resumeCount(); });
 
   async function complete() {
     if (!name) {
@@ -572,6 +607,7 @@ function render(i,c){
     }
     if (busy) return;
     busy = true;
+    checking = false;
     ++version;
     panels.forEach(panel => { panel.querySelector('[data-qt-complete]').disabled = true; });
     setStatus('완료를 기록 중입니다.');
@@ -585,7 +621,7 @@ function render(i,c){
       setStatus(result.duplicate ? '오늘은 이미 완료했습니다.' : '오늘 큐티를 완료했습니다.');
     } catch (error) {
       setStatus(error.message === 'invalid_name' ? '이름을 다시 확인해 주세요.' : '완료 기록을 확인하지 못했습니다. 다시 눌러 주세요.');
-      refreshCount();
+      setTimeout(refreshCount, 0);
     } finally {
       busy = false;
       panels.forEach(panel => { panel.querySelector('[data-qt-complete]').disabled = false; });

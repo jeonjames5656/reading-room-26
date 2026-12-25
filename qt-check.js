@@ -124,51 +124,69 @@
       <p role="status" style="font-size:15px;margin:12px 0 20px">이미지를 준비하고 있습니다.</p>
       <div style="display:flex;gap:10px">
       <button type="button" style="flex:1;border:0;border-radius:12px;background:#eef2fa;color:#22375d;padding:12px;cursor:pointer">취소</button>
-      <a aria-disabled="true" style="flex:1;border-radius:12px;background:#2147c4;color:white;padding:12px;font-weight:700;text-decoration:none;opacity:.5">다운로드</a></div>`;
-    const status=panel.querySelector('p'),ok=panel.querySelector('a');
-    let url;
+      <button type="button" disabled style="border:0;font:inherit;cursor:pointer;flex:1;border-radius:12px;background:#2147c4;color:white;padding:12px;font-weight:700;text-decoration:none;opacity:.5">다운로드</button></div>`;
+    const status=panel.querySelector('p'),ok=panel.querySelector('button:last-child');
+    const urls=[];
     panel.querySelector('button').onclick=()=>panel.close();
-    panel.onclose=()=>{panel.remove();if(url)setTimeout(()=>URL.revokeObjectURL(url),60000)};
+    panel.onclose=()=>{panel.remove();setTimeout(()=>urls.forEach(u=>URL.revokeObjectURL(u)),60000)};
     document.body.append(panel);panel.showModal();
     try {
       const d=JSON.parse(document.getElementById('site-data').textContent).find(x=>x.key===key);
       if(!d)throw Error('날짜별 큐티에서 말씀을 선택해 주세요.');
       data=parse(d);
-      const combined=document.createElement('canvas');
-      combined.width=1080;combined.height=5400;
-      const context=combined.getContext('2d');
-      function encode(canvas,name){
-        return new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(new File([b],name,{type:'image/png'})):reject(Error('이미지 저장을 다시 시도해 주세요.'))));
-      }
-      const files=await Promise.all(['표지','말씀','묵상','질문'].map(async(label,i)=>{
+
+      const pictures=await Promise.all(['표지','말씀','묵상','질문'].map((label,i)=>{
         const canvas=document.createElement('canvas');canvas.width=1080;
         const issue=render(i,canvas);
         if(issue)return null;
-        return {canvas,i};
-      }));
+        return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?
+          resolve(new File([blob],'AMMI-'+key+'-0'+(i+1)+'-'+label+'.png',{type:'image/png'})):
+          reject(Error('이미지를 다시 만들어 주세요.')),'image/png'));
+      })).then(list=>list.filter(Boolean));
       if(!panel.open)return;
-      const valid=files.filter(Boolean);
-      if(!valid.length)throw Error('이 날짜에는 저장할 카드 원고가 없습니다.');
-      combined.height=1350*valid.length;
-      valid.forEach(({canvas},i)=>context.drawImage(canvas,0,i*1350));
-      const image=await encode(combined,'AMMI-'+key+'.png');
+      const count=pictures.length;
+      if(!count)throw Error('이 날짜에는 저장할 카드 원고가 없습니다.');
       const ios=/iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
-      const pictures=ios?await Promise.all(valid.map(({canvas,i})=>encode(canvas,'AMMI-'+key+'-0'+(i+1)+'.png'))):[];
-      if(!panel.open)return;
-      url=URL.createObjectURL(image);
-      ok.href=url;ok.download=image.name;ok.style.opacity='1';ok.removeAttribute('aria-disabled');
-      const notice=valid.length<4?'원고가 있는 '+valid.length+'장만 저장됩니다. ':'';
-      const direct=()=>{status.textContent=notice+d.label+' · PNG 이미지 1장';ok.onclick=()=>{setTimeout(()=>panel.close(),150)}};
-      direct();
-      if(ios&&navigator.canShare?.({files:pictures})){
-        status.textContent=notice+'다음 화면에서 ‘이미지 저장’을 눌러 사진 앱에 넣어 주세요.';
-        ok.onclick=async e=>{
-          e.preventDefault();
-          try{await navigator.share({files:pictures});panel.close()}
-          catch(err){if(err.name==='AbortError'){panel.close();return}direct();status.textContent='사진 공유가 제한되어 있습니다. 다운로드를 눌러 PNG로 저장하세요.'}
-        };
+      const share=ios&&navigator.share&&navigator.canShare?.({files:pictures});
+      const info=d.label+' · 개별 PNG '+count+'장'+(count<4?' (원고가 있는 카드만)':'');
+      status.textContent=info+(share?' · 다음 화면에서 이미지 저장을 누르세요.':'');
+      function link(blob,name){
+        const a=document.createElement('a');a.download=name;a.href=URL.createObjectURL(blob);urls.push(a.href);return a;
       }
+      const links=pictures.map(file=>link(file,file.name));
+      function direct(){
+        ok.disabled=true;
+        status.textContent='이미지 '+count+'장 다운로드를 요청했습니다. 여러 파일 다운로드를 묻는 창이 뜨면 허용해 주세요.';
+        panel.querySelector('button').textContent='닫기';
+        links.forEach((a,i)=>setTimeout(()=>{document.body.append(a);a.click();a.remove()},i*280));
+        const backup=document.createElement('p');
+        backup.textContent='일부만 저장됐다면 ';
+        panel.append(backup);
+        zip(pictures).then(blob=>{
+          if(!panel.open)return;
+          const a=link(blob,'AMMI-'+key+'.zip');a.textContent=count+'장 ZIP 받기';backup.append(a);
+        });
+      }
+      ok.style.opacity='1';ok.disabled=false;
+      ok.onclick=async()=>{
+        if(!share){direct();return}
+        try{await navigator.share({files:pictures});panel.close()}
+        catch(err){if(err.name==='AbortError'){panel.close();return}status.textContent='사진 공유가 제한되어 있습니다. 다운로드를 누르면 개별 PNG로 저장합니다.';ok.onclick=direct}
+      };
     }catch(e){status.textContent=e.message;ok.hidden=true}
+async function zip(files){
+ const chunks=[],dir=[],u16=n=>[n&255,n>>>8&255],u32=n=>[...u16(n),...u16(n>>>16)];
+ let offset=0,size=0;
+ for(const file of files){
+ let bytes=new Uint8Array(await file.arrayBuffer()),name=new TextEncoder().encode(file.name),crc=-1;
+ for(const b of bytes){crc^=b;for(let j=0;j<8;j++)crc=(crc>>>1)^((crc&1)?0xedb88320:0)}
+ let core=[20,0,0,8,0,0,0,0,33,0,...u32(~crc),...u32(bytes.length),...u32(bytes.length),...u16(name.length),0,0];
+ let local=new Uint8Array([80,75,3,4,...core,...name]),entry=new Uint8Array([80,75,1,2,20,0,...core,...Array(10).fill(0),...u32(offset),...name]);
+ chunks.push(local,bytes);dir.push(entry);offset+=local.length+bytes.length;size+=entry.length
+ }
+ return new Blob([...chunks,...dir,new Uint8Array([80,75,5,6,0,0,0,0,...u16(files.length),...u16(files.length),...u32(size),...u32(offset),0,0])],{type:'application/zip'})
+}
+
 function parse(d){
  const t=document.createElement('template');t.innerHTML=d.html;
  const nodes=[...t.content.children],lines=n=>n.innerHTML.split(/<br\s*\/?>/i).map(x=>{let z=document.createElement('template');z.innerHTML=x;return z.content.textContent.trim()});

@@ -636,6 +636,45 @@ new ResizeObserver(() => {
   rememberPlace();
 }).observe(article);
 
+// 화면 문제를 찾기 위한 기록입니다. 크기와 위치 숫자만 남기고 책 내용은 남기지 않습니다.
+function note(event) {
+  const box = article.getBoundingClientRect();
+  const probe = document.elementFromPoint(box.left + box.width / 2, innerHeight * 0.3);
+  const line = [new Date().toLocaleTimeString('ko-KR', { hour12: false }), event, `창 ${innerWidth}x${innerHeight}`,
+    `스크롤 ${Math.round(scrollY)}/${document.documentElement.scrollHeight}`,
+    `읽기 ${$('reader').hidden ? '닫힘' : '열림'}`, `문장 ${sentences.length}`,
+    `본문 ${[box.left, box.top, box.width, box.height].map(Math.round).join(',')}`,
+    `가운데 ${probe ? probe.tagName + (probe.id ? '#' + probe.id : '') + (probe.className ? '.' + probe.className : '') : '없음'}`].join(' · ');
+  setting('log', [...setting('log').split('\n').slice(-29), line].join('\n').trim());
+}
+let resizeTimer = 0;
+addEventListener('resize', () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    // 창 크기가 바뀐 뒤 본문을 강제로 다시 그립니다.
+    if (!$('reader').hidden) {
+      const y = scrollY;
+      article.style.display = 'none';
+      void article.offsetHeight;
+      article.style.display = '';
+      void article.offsetHeight;
+      scrollTo({ top: y, behavior: 'instant' });
+      jumpedAt = Date.now();
+      paintRed();
+    }
+    note('창 바뀜');
+  }, 250);
+});
+addEventListener('pagehide', () => note('페이지 닫힘'));
+$('copyLog').addEventListener('click', async () => {
+  note('복사');
+  const text = `버전 7\n${navigator.userAgent}\n틀 안: ${window !== window.top}\n${setting('log')}`;
+  try {
+    await navigator.clipboard.writeText(text);
+    $('settingsStatus').textContent = '복사했습니다. 채팅에 붙여 넣어 주세요.';
+  } catch { $('settingsStatus').textContent = text; }
+});
+
 let scrollTimer = 0;
 addEventListener('scroll', () => {
   hideTip();
@@ -790,7 +829,7 @@ async function restore() {
   }
 }
 history.scrollRestoration = 'manual';
-restore();
+restore().finally(() => note('페이지 열림'));
 // 붙여 넣다가 페이지가 다시 열려도 쓰던 글이 남게 합니다.
 let draftTimer = 0;
 $('paste').addEventListener('input', () => {

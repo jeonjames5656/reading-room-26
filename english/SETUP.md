@@ -31,3 +31,9 @@ AI 모델을 바꾸려면 스크립트 속성에 `GEMINI_MODEL`을 추가합니�
 
 1. Apps Script에서 기존 코드를 모두 지우고 새 [Reader.gs](../apps-script/Reader.gs)를 붙여 넣은 뒤 **저장**합니다.
 2. **배포 → 배포 관리 → 연필 아이콘 → 버전: 새 버전 → 배포**를 누릅니다. **새 배포**를 누르면 주소가 바뀌니 주의하세요.
+
+## 사용 조건
+
+- 독서 앱 코드(`english/` 폴더와 `apps-script/Reader.gs`)는 [MIT 라이선스](LICENSE)입니다. 저작권 표시를 남기면 누구나 쓰고 고치고 나눌 수 있습니다.
+- `dict/`의 영한사전은 [CC BY-SA 4.0](dict/LICENSE.md), `vendor/`의 pdf.js는 [Apache License 2.0](vendor/PDFJS-LICENSE)입니다.
+- 이 저장소의 큐티 앱과 큐티 글, 이미지에는 MIT 라이선스가 적용되지 않습니다.

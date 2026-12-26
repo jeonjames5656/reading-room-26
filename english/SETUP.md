@@ -34,6 +34,5 @@ AI 모델을 바꾸려면 스크립트 속성에 `GEMINI_MODEL`을 추가합니�
 
 ## 사용 조건
 
-- 독서 앱 코드(`english/` 폴더와 `apps-script/Reader.gs`)는 [MIT 라이선스](LICENSE)입니다. 저작권 표시를 남기면 누구나 쓰고 고치고 나눌 수 있습니다.
+- 독서 앱 코드(`english/` 폴더와 `apps-script/Reader.gs`)의 모든 권리는 저작권자에게 있습니다. 허락 없이 복사, 수정, 배포할 수 없습니다.
 - `dict/`의 영한사전은 [CC BY-SA 4.0](dict/LICENSE.md), `vendor/`의 pdf.js는 [Apache License 2.0](vendor/PDFJS-LICENSE)입니다.
-- 이 저장소의 큐티 앱과 큐티 글, 이미지에는 MIT 라이선스가 적용되지 않습니다.

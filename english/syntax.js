@@ -2,7 +2,7 @@
 const PP = '(?:\\w+ed|been|done|gone|seen|made|known|given|taken|written|found|told|thought|come|become|had|said|left|lost|kept|brought)';
 const RULES = [
   ['부정어 도치', /(?:^|[.;,—“"]\s*)((?:Never|Seldom|Rarely|Hardly|Scarcely|Little(?= (?:do|does|did)\b)|Nor|Not only|Not until|No sooner|Only (?:then|when|after|by|in))\b.{0,40}?\b(?:do|does|did|have|has|had|is|are|was|were|can|could|will|would|should|may|might)\b\s+\w+)/i, '부정어나 only가 앞에 나와 조동사가 주어보다 먼저 온 어순입니다. 주어를 먼저 찾아 평서문 순서로 읽으세요.'],
-  ['if가 생략된 가정법', new RegExp(`(?:^|[,;]\\s*)((?:Had\\s+(?:\\w+\\s+){1,3}${PP}|Were\\s+(?:I|he|she|it|they|we|you|the \\w+)\\b|Should\\s+(?:I|he|she|it|they|we|you)\\s+\\w+)[^?]*)$`, 'i'), 'if를 빼고 Had·Were·Should를 앞으로 보낸 형태일 수 있습니다. "만약 ~라면"으로 읽으세요.'],
+  ['if가 생략된 가정법', new RegExp(`(?:^|[,;]\\s*)((?:Had\\s+(?:\\w+\\s+){1,3}${PP}|Were\\s+(?:I|he|she|it|they|we|you|the \\w+)\\b|Should\\s+(?:I|he|she|it|they|we|you)\\s+\\w+)[^,?]*)[^?]*$`, 'i'), 'if를 빼고 Had·Were·Should를 앞으로 보낸 형태일 수 있습니다. "만약 ~라면"으로 읽으세요.'],
   ['가정법 과거완료', new RegExp(`\\b((?:would|could|might|should)(?:n't| not)? have ${PP})\\b`, 'i'), '실제로는 일어나지 않은 과거의 일이나 과거에 대한 추측·후회를 나타냅니다.'],
   ['강조 구문 또는 가주어', /\b(It (?:is|was) (?!so\b|such\b).{2,60}? (?:that|who)\b)/i, 'It을 "그것"으로 옮기기 전에 확인하세요. that 뒤가 진짜 주어이거나, It is와 that 사이를 강조하는 문장일 수 있습니다.'],
   ['가주어 it', /\b(It (?:is|was|seems|would be) (?!an? \w+ (?:day|time|place|way|book)\b)(?:\w+ ){1,3}(?:for .{1,30} )?to \w+)/i, 'It은 자리만 채우고 to부정사 이하가 진짜 주어일 수 있습니다.'],

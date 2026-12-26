@@ -158,7 +158,10 @@ async function englishMeaning(word) {
 }
 
 /* 화면 그리기 */
+let current = null;
 function render(doc) {
+  current = doc;
+  $('docName').textContent = doc.name;
   version++;
   analyses.clear(); pending.clear(); words.clear();
   sentences = [];
@@ -177,11 +180,24 @@ function render(doc) {
     fragment.append(p);
   }
   $('text').replaceChildren(fragment);
-  $('start').hidden = true;
-  $('reader').hidden = false;
+  showReader(true);
   $('detail').replaceChildren(el('p', 'muted', '단어에 마우스를 올리면 뜻이, 문장을 누르거나 드래그하면 번역과 구문이 나옵니다.'));
   startOverview(nodes);
   document.title = `${doc.name} | 영어책 독서 도우미`;
+}
+
+function showReader(on) {
+  $('reader').hidden = !on;
+  $('start').hidden = on;
+  document.querySelectorAll('[data-reading]').forEach(n => { n.hidden = !on; });
+  if (!on) $('docName').textContent = '';
+  requestAnimationFrame(showProgress);
+}
+function showProgress() {
+  const box = $('text').getBoundingClientRect();
+  const all = box.height - innerHeight * 0.6;
+  const done = $('reader').hidden ? 0 : all <= 0 ? 1 : Math.min(1, Math.max(0, -box.top / all));
+  $('progress').style.transform = `scaleX(${done})`;
 }
 
 // 단어 표시는 마우스가 지나간 문장에만 만들어 긴 책도 느려지지 않게 합니다.
@@ -196,6 +212,7 @@ function wrapWords(node) {
     end = match.index + match[0].length;
   }
   node.replaceChildren(...parts, text.slice(end));
+  if (node.classList.contains('on')) paintRed();
 }
 
 let tipTimer = 0;
@@ -245,17 +262,104 @@ function showTip(node, delay) {
   }, delay);
 }
 
+// 고른 문장에서 "주의할 구문"에 해당하는 부분을 본문에 빨간 글씨로 표시합니다.
+const redPhrases = new Map();
+function phraseSpots(text, phrases) {
+  const spots = [];
+  for (const phrase of phrases) {
+    let from = 0;
+    // AI가 "had … seen"처럼 줄여 쓴 구문은 조각마다 찾습니다.
+    for (const piece of phrase.split(/\s*(?:…|\.{3}|~)\s*/)) {
+      const words = piece.trim().replace(/^["“”']+|["“”'.,;:]+$/g, '').split(/\s+/).filter(Boolean);
+      if (!words.length) continue;
+      const source = words.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/['’]/g, "['’]")).join('\\s+');
+      const pattern = new RegExp(`(?<![A-Za-z])${source}(?![A-Za-z])`, 'gi');
+      pattern.lastIndex = from;
+      const match = pattern.exec(text);
+      if (!match) continue;
+      from = match.index + match[0].length;
+      spots.push([match.index, from]);
+    }
+  }
+  return spots;
+}
+function paintRed() {
+  const ranges = [];
+  document.querySelectorAll('.w.red').forEach(n => n.classList.remove('red'));
+  document.querySelectorAll('.s.on').forEach(node => {
+    const spots = phraseSpots(node.textContent, redPhrases.get(node.textContent.trim()) || []);
+    if (!spots.length) return;
+    // 드래그한 선택이 풀리지 않도록 글자를 바꾸지 않고 색만 입힙니다. 옛 브라우저는 단어별로 색을 넣습니다.
+    if (!globalThis.CSS?.highlights) wrapWords(node);
+    const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    let at = 0;
+    while (walker.nextNode()) {
+      const piece = walker.currentNode;
+      for (const [start, end] of spots) {
+        const [a, b] = [Math.max(start - at, 0), Math.min(end - at, piece.length)];
+        if (a >= b) continue;
+        if (globalThis.CSS?.highlights) {
+          const range = document.createRange();
+          range.setStart(piece, a);
+          range.setEnd(piece, b);
+          ranges.push(range);
+        } else piece.parentElement.closest('.w')?.classList.add('red');
+      }
+      at += piece.length;
+    }
+  });
+  if (globalThis.CSS?.highlights) CSS.highlights.set('syntax', new Highlight(...ranges));
+}
+
+// 이전·다음 문장과 복사 버튼
+function sentenceBar(indexes) {
+  const bar = el('div', 'bar');
+  const button = (label, action, disabled) => {
+    const node = el('button', '', label);
+    node.type = 'button';
+    node.disabled = Boolean(disabled);
+    node.onclick = () => action(node);
+    bar.append(node);
+  };
+  const [first, last] = [indexes[0], indexes.at(-1)];
+  button('← 이전', () => goTo(first - 1), !sentences[first - 1]);
+  button('다음 문장 →', () => goTo(last + 1), !sentences[last + 1]);
+  button('복사', async node => {
+    const items = [...$('detail').querySelectorAll('.item')];
+    const text = items.map(item => [item.querySelector('.src'), item.querySelector('.ko')].filter(Boolean).map(n => n.textContent).join('\n')).join('\n\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      node.textContent = '복사됨';
+    } catch { node.textContent = '복사 안 됨'; }
+    setTimeout(() => { node.textContent = '복사'; }, 1500);
+  });
+  return bar;
+}
+function goTo(index) {
+  if (!sentences[index]) return;
+  hideTip();
+  getSelection().removeAllRanges();
+  jumpedAt = Date.now();
+  // 휴대폰에서는 아래쪽 패널에 가리지 않게 화면 위쪽에 둡니다.
+  const box = sentences[index].node.getBoundingClientRect();
+  if (box.top < 90 || box.bottom > innerHeight * (innerWidth <= 820 ? 0.5 : 0.85)) {
+    scrollBy({ top: box.top - innerHeight * 0.2 });
+  }
+  showSentences([index]);
+}
+
 let shown = '';
 async function showSentences(indexes) {
   const id = indexes.join(',');
   if (id === shown) { showTab('detail'); return; }
   shown = id;
+  redPhrases.clear();
   showTab('detail');
   document.querySelectorAll('.s.on').forEach(n => n.classList.remove('on'));
   indexes.forEach(i => sentences[i].node.classList.add('on'));
   setting('position', String(indexes[0]));
   const items = indexes.map(() => el('div', 'item'));
-  $('detail').replaceChildren(...items);
+  $('detail').replaceChildren(sentenceBar(indexes), ...items);
   $('detail').scrollTop = 0;
   indexes.forEach((i, n) => drawItem(items[n], sentences[i].text, null));
   // AI가 늦어도 번역은 먼저 볼 수 있게 구글 번역을 함께 요청합니다.
@@ -315,6 +419,8 @@ function drawItem(box, text, result) {
   }
   const ai = result?.mode === 'ai';
   const points = ai ? result.points : localPoints(text);
+  redPhrases.set(text, points.map(p => p.phrase));
+  paintRed();
   if (points.length || result) nodes.push(el('h3', '', ai ? '주의할 구문' : '주의할 구문 (자동 추정)'));
   for (const point of points) {
     const card = el('div', 'point');
@@ -494,20 +600,18 @@ document.addEventListener('selectionchange', () => {
 document.addEventListener('keydown', event => {
   if (!['ArrowLeft', 'ArrowRight'].includes(event.key) || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
   if ($('reader').hidden || $('settings').open || event.target.closest?.('input,textarea')) return;
-  const now = sentences.findIndex(s => s.node.classList.contains('on'));
-  const next = now < 0 ? 0 : now + (event.key === 'ArrowRight' ? 1 : -1);
+  const forward = event.key === 'ArrowRight';
+  const now = sentences[forward ? 'findLastIndex' : 'findIndex'](s => s.node.classList.contains('on'));
+  const next = now < 0 ? 0 : now + (forward ? 1 : -1);
   if (!sentences[next]) return;
   event.preventDefault();
-  hideTip();
-  getSelection().removeAllRanges();
-  jumpedAt = Date.now();
-  sentences[next].node.scrollIntoView({ block: 'nearest' });
-  showSentences([next]);
+  goTo(next);
 });
 
 let scrollTimer = 0;
 addEventListener('scroll', () => {
   hideTip();
+  showProgress();
   clearTimeout(scrollTimer);
   if (!$('follow').checked || $('reader').hidden) return;
   scrollTimer = setTimeout(() => {
@@ -568,6 +672,49 @@ $('read').addEventListener('click', () => {
 });
 $('sample').addEventListener('click', () => open('예문', () => paragraphsFromText(SAMPLE)));
 
+/* 이어 붙이기: 읽던 글 끝에 새 글을 더합니다. */
+function openAppend(text = '') {
+  $('appendText').value = text;
+  $('appendStatus').textContent = '';
+  $('append').showModal();
+  $('appendText').focus();
+}
+$('openAppend').addEventListener('click', () => openAppend());
+// 읽는 화면에서 바로 붙여 넣어도(⌘V) 이어 붙이기 창이 열립니다.
+document.addEventListener('paste', event => {
+  if ($('reader').hidden || document.querySelector('dialog[open]')) return;
+  const text = event.clipboardData?.getData('text/plain') || '';
+  if (!/[A-Za-z]/.test(text)) return;
+  event.preventDefault();
+  openAppend(text);
+});
+$('appendSave').addEventListener('click', async () => {
+  const added = paragraphsFromText($('appendText').value);
+  if (!added.some(p => /[A-Za-z]/.test(p.text))) {
+    $('appendStatus').textContent = '이어질 영어 글을 붙여 넣어 주세요.';
+    return;
+  }
+  const paragraphs = current.paragraphs.map(p => ({ ...p }));
+  const last = paragraphs.at(-1);
+  let first = sentences.length;
+  // 문장 중간에서 끊긴 글이면 마지막 문단에 바로 붙입니다.
+  if (!/[.!?:]["”’)]*$/.test(last.text) && /^[a-z]/.test(added[0].text)) {
+    last.text += ' ' + added.shift().text;
+    first -= 1;
+  }
+  const doc = { name: current.name, paragraphs: [...paragraphs, ...added] };
+  $('append').close();
+  shown = '';
+  setting('position', String(first));
+  render(doc);
+  jumpedAt = Date.now();
+  if (sentences[first]) {
+    sentences[first].node.scrollIntoView({ block: 'center' });
+    showSentences([first]);
+  }
+  await keep('doc', doc);
+});
+
 async function offerResume() {
   const doc = await load('doc');
   $('resume').hidden = !doc;
@@ -583,8 +730,7 @@ async function offerResume() {
 }
 $('openNew').addEventListener('click', () => {
   hideTip();
-  $('reader').hidden = true;
-  $('start').hidden = false;
+  showReader(false);
   scrollTo(0, 0);
   offerResume();
 });

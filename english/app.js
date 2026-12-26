@@ -59,7 +59,7 @@ const setting = (key, value) => {
 
 /* API */
 const connected = () => Boolean(setting('url') && setting('password'));
-const SERVER_VERSION = 3;
+const SERVER_VERSION = 4;
 async function api(payload, timeout = 60000) {
   if (!connected()) throw new Error('not_connected');
   const response = await fetch(setting('url'), {
@@ -201,7 +201,7 @@ function render(doc) {
   }
   $('text').replaceChildren(fragment);
   showReader(true);
-  $('detail').replaceChildren(el('p', 'muted', '단어에 마우스를 올리면 뜻이, 문장을 누르거나 드래그하면 번역과 구문이 나옵니다.'));
+  $('detail').replaceChildren(el('p', 'muted', '단어에 마우스를 올리면 뜻이, 문장을 누르거나 드래그하면 번역과 구문이 나옵니다. 문장 일부만 드래그하면 그 구의 뜻도 함께 나옵니다.'));
   startOverview(nodes);
   document.title = `${doc.name} | 영어책 독서 도우미`;
 }
@@ -359,6 +359,7 @@ function sentenceBar(indexes) {
 function goTo(index) {
   if (!sentences[index]) return;
   hideTip();
+  hidePhrase();
   getSelection().removeAllRanges();
   jumpedAt = Date.now();
   // 휴대폰에서는 아래쪽 패널에 가리지 않게 화면 위쪽에 둡니다.
@@ -587,7 +588,7 @@ const wordAt = event => {
   return document.elementFromPoint(event.clientX, event.clientY)?.closest('.w');
 };
 article.addEventListener('pointermove', event => {
-  if (event.pointerType === 'touch' || event.buttons) return;
+  if (event.pointerType === 'touch' || event.buttons || !$('phrase').hidden) return;
   const word = wordAt(event);
   if (word) showTip(word, 180); else hideTip();
 });
@@ -601,25 +602,121 @@ article.addEventListener('click', event => {
   showSentences([Number(sentence.dataset.i)]);
   if (word) showTip(word, 0);
 });
+/* 드래그: 옆 칸에는 문장 전체를, 문장 일부만 골랐으면 그 자리 옆에 구의 뜻도 보여 줍니다. */
 let selectTimer = 0;
-document.addEventListener('selectionchange', () => {
-  clearTimeout(selectTimer);
-  selectTimer = setTimeout(() => {
-    const selection = getSelection();
-    if (selection.isCollapsed || !selection.rangeCount) return;
-    const range = selection.getRangeAt(0);
-    if (!article.contains(range.commonAncestorContainer)) return;
-    const picked = sentences.flatMap((s, i) => {
-      if (!range.intersectsNode(s.node)) return [];
-      const part = document.createRange();
-      part.selectNodeContents(s.node);
-      if (part.compareBoundaryPoints(Range.START_TO_START, range) < 0) part.setStart(range.startContainer, range.startOffset);
-      if (part.compareBoundaryPoints(Range.END_TO_END, range) > 0) part.setEnd(range.endContainer, range.endOffset);
-      return /\w/.test(part.toString()) ? [i] : [];
-    });
-    if (picked.length) showSentences(picked.slice(0, 8));
-  }, 450);
+let dragging = false;
+article.addEventListener('pointerdown', event => {
+  if (event.pointerType === 'touch' || event.button !== 0) return;
+  dragging = true;
+  // 이미 고른 글자 위에서 다시 드래그해도 "글자 옮기기"가 되지 않게 이전 선택을 풉니다.
+  if (!event.shiftKey) { getSelection().removeAllRanges(); lastSelection = ''; }
 });
+for (const type of ['pointerup', 'pointercancel']) addEventListener(type, () => {
+  if (!dragging) return;
+  dragging = false;
+  selectLater();
+});
+document.addEventListener('selectionchange', () => { if (!dragging) selectLater(); });
+function selectLater() {
+  clearTimeout(selectTimer);
+  selectTimer = setTimeout(readSelection, 300);
+}
+let lastSelection = '';
+function readSelection() {
+  const selection = getSelection();
+  if (selection.isCollapsed || !selection.rangeCount) { lastSelection = ''; return; }
+  const range = selection.getRangeAt(0);
+  if (!article.contains(range.commonAncestorContainer)) return;
+  const picked = sentences.flatMap((s, i) => {
+    if (!range.intersectsNode(s.node)) return [];
+    const part = document.createRange();
+    part.selectNodeContents(s.node);
+    const before = part.cloneRange();
+    if (part.compareBoundaryPoints(Range.START_TO_START, range) < 0) part.setStart(range.startContainer, range.startOffset);
+    if (part.compareBoundaryPoints(Range.END_TO_END, range) > 0) part.setEnd(range.endContainer, range.endOffset);
+    if (!/\w/.test(part.toString())) return [];
+    before.setEnd(part.startContainer, part.startOffset);
+    const start = before.toString().length;
+    return [{ i, start, end: start + part.toString().length }];
+  });
+  if (!picked.length) return;
+  const id = picked.map(p => `${p.i}:${p.start}:${p.end}`).join();
+  if (id === lastSelection) return;
+  lastSelection = id;
+  const rects = [...range.getClientRects()].filter(r => r.width > 0);
+  const box = rects.length ? { left: rects.at(-1).left, top: Math.min(...rects.map(r => r.top)), bottom: Math.max(...rects.map(r => r.bottom)) } : range.getBoundingClientRect();
+  showSentences(picked.slice(0, 8).map(p => p.i));
+  if (picked.length === 1) showPhrase(picked[0], box);
+}
+
+const phrases = new Map();
+let phraseRun = 0;
+function hidePhrase() {
+  phraseRun++;
+  $('phrase').hidden = true;
+}
+async function showPhrase({ i, start, end }, at) {
+  hidePhrase();
+  const text = sentences[i].node.textContent;
+  // 단어 중간에서 끊어 골라도 단어 전체로 넓혀서 찾습니다.
+  const all = [...text.matchAll(WORD)].map(m => [m.index, m.index + m[0].length]);
+  const chosen = all.filter(([a, b]) => b > start && a < end);
+  if (!chosen.length || chosen.length === all.length) return;
+  const phrase = text.slice(chosen[0][0], chosen.at(-1)[1]).replace(/\s+/g, ' ');
+  hideTip();
+  const run = phraseRun;
+  const draw = (...children) => {
+    if (run !== phraseRun) return;
+    const box = $('phrase');
+    box.replaceChildren(el('b', '', phrase.length > 70 ? phrase.slice(0, 70) + '…' : phrase), ...children);
+    box.style.left = '8px';
+    box.hidden = false;
+    const size = box.getBoundingClientRect();
+    const floor = innerWidth <= 820 ? $('panel').getBoundingClientRect().top : innerHeight;
+    box.style.left = Math.max(8, Math.min(at.left, innerWidth - size.width - 8)) + 'px';
+    box.style.top = (at.bottom + size.height + 12 < floor || at.top - size.height < 70 ? at.bottom + 10 : at.top - size.height - 10) + 'px';
+  };
+  const full = found => {
+    const nodes = [el('p', 'ko', found.meaning)];
+    if (found.kind) nodes.unshift(el('small', '', ' ' + found.kind));
+    if (found.note) nodes.push(el('p', 'muted', found.note));
+    draw(...nodes);
+  };
+  draw(el('p', 'muted', '뜻을 찾는 중…'));
+  if (chosen.length === 1) {
+    try {
+      const word = await lookup(phrase, i);
+      full({ meaning: word.meaning, kind: [word.lemma && norm(word.lemma) !== norm(phrase) ? '→ ' + word.lemma : '', word.pos, word.ipa].filter(Boolean).join(' '), note: word.others });
+    } catch (error) { draw(el('p', 'muted', error.message === 'not_found' ? '사전에서 찾지 못했습니다.' : messageOf(error))); }
+    return;
+  }
+  if (!connected()) { draw(el('p', 'muted', '연결 설정을 마치면 고른 구의 뜻이 나옵니다.')); return; }
+  const key = 'p:' + phrase + '|' + sentences[i].text;
+  const saved = phrases.get(key) || await load(key);
+  if (saved) { full(saved); return; }
+  // 구글 번역을 먼저 보여 주고 AI 설명이 오면 바꿉니다.
+  let answered = false;
+  let quick = '';
+  const fast = api({ action: 'translate', sentences: [phrase] }, 20000).then(r => {
+    quick = r.translations[0];
+    if (!answered) draw(el('p', 'ko', quick), el('small', '', '빠른 번역 · AI가 문맥을 살펴보는 중…'));
+  }).catch(() => {});
+  try {
+    const began = Date.now();
+    const result = await api({ action: 'phrase', phrase, sentence: sentences[i].text });
+    answered = true;
+    logTime('구', began, result);
+    if (result.mode === 'ai') { phrases.set(key, result.phrase); keep(key, result.phrase); }
+    full(result.phrase);
+  } catch (error) {
+    await fast;
+    answered = true;
+    const why = error.message === 'invalid_request' ? '새 Reader.gs로 바꾸면 AI 설명도 나옵니다.' : messageOf(error);
+    if (quick) draw(el('p', 'ko', quick), el('small', '', why)); else draw(el('p', 'muted', why));
+  }
+}
+document.addEventListener('pointerdown', event => { if (!$('phrase').contains(event.target)) hidePhrase(); });
+document.addEventListener('keydown', event => { if (event.key === 'Escape') hidePhrase(); });
 
 // 문장을 하나 누른 뒤에는 ← → 키로 앞뒤 문장을 볼 수 있습니다.
 document.addEventListener('keydown', event => {
@@ -697,7 +794,7 @@ addEventListener('resize', () => {
 addEventListener('pagehide', () => note('페이지 닫힘'));
 $('copyLog').addEventListener('click', async () => {
   note('복사');
-  const text = `버전 8\n${navigator.userAgent}\n틀 안: ${window !== window.top}\n${setting('log')}`;
+  const text = `버전 9\n${navigator.userAgent}\n틀 안: ${window !== window.top}\n${setting('log')}`;
   try {
     await navigator.clipboard.writeText(text);
     $('settingsStatus').textContent = '복사했습니다. 채팅에 붙여 넣어 주세요.';
@@ -707,6 +804,7 @@ $('copyLog').addEventListener('click', async () => {
 let scrollTimer = 0;
 addEventListener('scroll', () => {
   hideTip();
+  hidePhrase();
   showProgress();
   rememberPlace();
   clearTimeout(scrollTimer);
@@ -834,6 +932,7 @@ async function offerResume() {
 }
 $('openNew').addEventListener('click', () => {
   hideTip();
+  hidePhrase();
   showReader(false);
   scrollTo(0, 0);
   offerResume();

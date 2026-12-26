@@ -65,6 +65,8 @@ textarea,dialog input{width:100%;margin-top:.3rem;padding:.7rem;border:1px solid
 
 #tip{position:fixed;z-index:10;max-width:min(21rem,calc(100vw - 1rem));padding:.7rem .95rem;border-radius:.7rem;background:var(--card);border:1px solid var(--line);box-shadow:0 10px 32px #0004;pointer-events:none;font-size:.95rem;line-height:1.5}
 #tip b{font:700 1.12rem Georgia,serif}#tip p{margin:.15rem 0;white-space:pre-line}
+#phrase{position:fixed;z-index:9;width:max-content;max-width:min(24rem,calc(100vw - 1rem));max-height:50vh;overflow:auto;padding:.8rem 1rem;border-radius:.7rem;border-left:4px solid var(--warnline);background:var(--card);box-shadow:0 10px 32px #0004;line-height:1.5}
+#phrase b{font:700 1.05rem Georgia,serif}#phrase p{margin:.2rem 0;white-space:pre-line}#phrase .ko{font-size:1.1rem;font-weight:600}#phrase .muted{font-size:.93rem}
 dialog{width:min(34rem,calc(100vw - 2rem));padding:1.6rem;border:0;border-radius:1rem;background:var(--card);color:inherit;box-shadow:0 20px 60px #0006}
 dialog label{display:block;margin:.8rem 0 0}dialog::backdrop{background:#0b1a1599}
 

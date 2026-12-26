@@ -5,7 +5,7 @@
 //   GEMINI_MODEL    : 선택 사항. 다른 모델을 쓸 때만 추가
 const DEFAULT_MODEL = 'gemini-flash-latest';
 const BACKUP_MODELS = ['gemini-flash-lite-latest', 'gemini-flash-latest'];
-const VERSION = 3;
+const VERSION = 4;
 const MAX_SENTENCES = 4;
 const MAX_TEXT = 4000;
 const MAX_OVERVIEW = 30000;
@@ -79,6 +79,13 @@ function doPost(event) {
         console.error(error);
         return json_({ ok: false, error: error.message === 'quota' ? 'quota' : 'ai_error' });
       }
+    }
+    if (data.action === 'phrase') {
+      const phrase = String(data.phrase || '').trim().slice(0, 600);
+      if (!phrase) return json_({ ok: false, error: 'invalid_request' });
+      return json_(withFallback_(
+        function () { return phrase_(phrase, String(data.sentence || '').slice(0, MAX_TEXT)); },
+        function () { return { phrase: { meaning: LanguageApp.translate(phrase, 'en', 'ko'), kind: '', note: '' } }; }));
     }
     if (data.action === 'word') {
       const word = String(data.word || '').slice(0, 60);
@@ -171,6 +178,15 @@ function overview_(paragraphs) {
       },
       required: ['summary', 'outline'],
     });
+}
+
+function phrase_(phrase, sentence) {
+  return { phrase: gemini_(
+    '독자가 문장에서 고른 구(phrase)를 한국어로 짧게 설명하라. meaning=이 문장에서의 뜻만 간결하게(문장 전체를 번역하지 마라). '
+    + 'kind=종류(숙어, 구동사, 연어, 명사구, 전치사구, 분사구, 관계절 등). '
+    + 'note=한 문장 설명. 숙어나 구동사이면 사전에 실리는 기본형과 뜻, 수식어이면 무엇을 꾸미는지, 고른 범위가 어중간하면 함께 읽어야 할 어구를 알려라. '
+    + DATA_RULE_ + JSON.stringify({ phrase: phrase, sentence: sentence }),
+    { type: 'OBJECT', properties: { meaning: TEXT_, kind: TEXT_, note: TEXT_ }, required: ['meaning', 'kind', 'note'] }) };
 }
 
 function word_(word, sentence) {

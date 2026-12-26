@@ -376,6 +376,139 @@ function render(i,c){
       }
     }
 
+    const pen = document.createElement('button');
+    pen.type='button';
+    pen.textContent='밑줄 긋기';
+    pen.setAttribute('aria-pressed','false');
+    const tip=document.createElement('span');
+    tip.setAttribute('role','status');
+    const bar=document.createElement('div');
+    bar.className='ammi-pen';
+    bar.append(pen,tip);
+    readingBody.before(bar);
+    const actions=document.createElement('div');
+    actions.className='ammi-selection';
+    actions.hidden=true;
+    document.body.append(actions);
+    readerStyle.textContent+=`
+      .ammi-pen {display:flex;align-items:center;gap:10px;margin:12px 0;font-size:14px;line-height:1.5}
+      .ammi-pen button,.ammi-selection button {border:0;border-radius:12px;background:#e7eeff;color:#16377d;padding:11px 15px;white-space:nowrap;font-size:15px;font-weight:600;cursor:pointer}
+      .ammi-pen button[aria-pressed=true],.ammi-selection button {color:white;background:#2047ac}
+      .ammi-selection {position:fixed;bottom:calc(18px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);z-index:9999;white-space:nowrap;background:white;padding:6px;border-radius:16px;box-shadow:0 3px 22px #14265140}
+      .ammi-selection button+button {margin-left:5px;background:#eef2fa;color:#213963}
+      #reading-body .ammi-line {text-decoration:underline 2px #ec8138;text-underline-offset:.22em}
+      #reading-body [data-pen-block] {user-select:text;-webkit-user-select:text}
+      #reading-body.pen-on [data-pen-block] {cursor:pointer}
+    `;
+    const done=document.createElement('button');
+    done.type='button';
+    done.textContent='밑줄 종료';
+    done.style.cssText='position:fixed;right:16px;bottom:calc(18px + env(safe-area-inset-bottom));z-index:9990;border:none;border-radius:24px;background:#2047ac;color:white;padding:12px 18px;cursor:pointer';
+    done.onclick=()=>mode(false);
+    bar.append(done);
+    let blocks=[],marks=[],storageKey='',chosen=[];
+    function mode(on){
+      readingBody.classList.toggle('pen-on',on);
+      done.hidden=!on;
+      pen.setAttribute('aria-pressed',String(on));
+      pen.textContent=on?'밑줄 종료':'밑줄 긋기';
+      tip.textContent=on?'문단을 누르면 밑줄이 생기고 다시 누르면 지워져요.':'원하는 부분만 선택해도 밑줄을 그을 수 있어요.';
+    }
+    pen.onclick=()=>mode(!readingBody.classList.contains('pen-on'));
+    function paint(i){
+      const el=blocks[i];
+      for(const span of el.querySelectorAll('.ammi-line')) span.replaceWith(...span.childNodes);
+      el.normalize();
+      const walker=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
+      let pos=0;
+      const nodes=[];
+      while(walker.nextNode()){
+        const node=walker.currentNode;
+        nodes.push([node,pos]);
+        pos+=node.length;
+      }
+      for(const [node,start] of nodes){
+        for(const [,a,b] of marks.filter(m=>m[0]===i).sort((x,y)=>y[1]-x[1])){
+          const left=Math.max(0,a-start),right=Math.min(node.length,b-start);
+          if(left>=right)continue;
+          const range=document.createRange();
+          range.setStart(node,left);range.setEnd(node,right);
+          const span=document.createElement('span');
+          span.className='ammi-line';
+          range.surroundContents(span);
+        }
+      }
+    }
+    function initPen(){
+      actions.hidden=true; chosen=[]; mode(false);
+      storageKey='ammi.lines.v1:'+location.hash.split('/').pop()+':'+readingTitle.textContent.trim();
+      blocks=Array.from(readingBody.querySelectorAll('p,li,blockquote,pre')).filter(el=>
+        !el.closest('aside,form,button,[hidden]')&&!el.querySelector('button,input,textarea,p,li,blockquote,pre')&&el.textContent.trim());
+      blocks.forEach(el=>el.dataset.penBlock='');
+      marks=[];
+      try{
+        const saved=JSON.parse(localStorage.getItem(storageKey)||'[]');
+        for(const [i,a,b,t] of saved){
+          if([i,a,b].every(Number.isInteger)&&a>=0&&a<b&&blocks[i]&&b<=blocks[i].textContent.length&&blocks[i].textContent.slice(a,b)===t)marks.push([i,a,b]);
+        }
+      }catch{}
+      blocks.forEach((el,i)=>{if(el.querySelector('.ammi-line')||marks.some(m=>m[0]===i))paint(i)});
+    }
+    function changeLines(parts,erase){
+      actions.hidden=true;
+      window.getSelection()?.removeAllRanges();
+      for(const [i,a,b] of parts){
+        const next=[];
+        let lo=a,hi=b;
+        for(const [j,x,y] of marks){
+          if(i!==j||x>b||y<a)next.push([j,x,y]);
+          else if(erase){
+            if(x<a)next.push([j,x,a]);
+            if(y>b)next.push([j,b,y]);
+          }else{lo=Math.min(lo,x);hi=Math.max(hi,y)}
+        }
+        if(!erase)next.push([i,lo,hi]);
+        marks=next;
+        paint(i);
+      }
+      try{
+        if(!marks.length)localStorage.removeItem(storageKey);
+        else localStorage.setItem(storageKey,JSON.stringify(marks.map(([i,a,b])=>[i,a,b,blocks[i].textContent.slice(a,b)])));
+      }catch{tip.textContent='이 브라우저에서 밑줄을 저장할 수 없습니다.';alert(tip.textContent)}
+    }
+    readingBody.addEventListener('click',e=>{
+      if(!readingBody.classList.contains('pen-on')||e.target.closest('a,button,input,textarea')||!window.getSelection().isCollapsed)return;
+      const i=blocks.indexOf(e.target.closest('[data-pen-block]'));
+      if(i<0)return;
+      const len=blocks[i].textContent.length;
+      changeLines([[i,0,len]],marks.some(([j,a,b])=>i===j&&a===0&&b===len));
+    });
+    document.addEventListener('selectionchange',()=>{
+      const sel=window.getSelection();
+      actions.hidden=true;
+      if(!sel?.rangeCount||sel.isCollapsed||!readingBody.contains(sel.anchorNode)||!readingBody.contains(sel.focusNode))return;
+      const r=sel.getRangeAt(0);
+      chosen=[];
+      blocks.forEach((el,i)=>{
+        if(!r.intersectsNode(el))return;
+        function offset(node,n,fallback){
+          if(!el.contains(node))return fallback;
+          const prefix=document.createRange();
+          prefix.selectNodeContents(el);prefix.setEnd(node,n);
+          return prefix.toString().length;
+        }
+        const a=offset(r.startContainer,r.startOffset,0),b=offset(r.endContainer,r.endOffset,el.textContent.length);
+        if(el.textContent.slice(a,b).trim())chosen.push([i,a,b]);
+      });
+      actions.hidden=!chosen.length;
+    });
+    for(const label of ['밑줄 긋기','밑줄 지우기','닫기']){
+      const btn=document.createElement('button');
+      btn.type='button';btn.textContent=label;
+      btn.onmousedown=e=>e.preventDefault();
+      btn.onclick=()=>label==='닫기'?window.getSelection().removeAllRanges():changeLines(chosen,label==='밑줄 지우기');
+      actions.append(btn);
+    }
     function labelReadingSections() {
       const children = Array.from(readingBody.children);
       const headings = children.filter(node => /^H[2-5]$/.test(node.tagName));
@@ -427,6 +560,7 @@ function render(i,c){
         questions.after(makeReflectionNote());
       }
       linkSubtitles();
+      initPen();
     }
 
     labelReadingSections();

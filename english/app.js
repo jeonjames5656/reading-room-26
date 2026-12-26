@@ -187,6 +187,7 @@ function render(doc) {
 }
 
 function showReader(on) {
+  setting('reading', on ? '1' : '0');
   $('reader').hidden = !on;
   $('start').hidden = on;
   document.querySelectorAll('[data-reading]').forEach(n => { n.hidden = !on; });
@@ -353,6 +354,7 @@ async function showSentences(indexes) {
   const id = indexes.join(',');
   if (id === shown) { showTab('detail'); return; }
   shown = id;
+  setting('picked', id);
   redPhrases.clear();
   showTab('detail');
   document.querySelectorAll('.s.on').forEach(n => n.classList.remove('on'));
@@ -617,7 +619,7 @@ function rememberPlace() {
   const top = document.querySelector('header').offsetHeight;
   for (const dy of [20, 45, 70, 95]) {
     const node = document.elementFromPoint(box.left + box.width / 3, top + dy)?.closest('.s');
-    if (node) { place = { node, top: node.getBoundingClientRect().top }; return; }
+    if (node) { place = { node, top: node.getBoundingClientRect().top }; setting('top', `${node.dataset.i},${Math.round(place.top)}`); return; }
   }
   place = null;
 }
@@ -670,6 +672,8 @@ async function open(name, getParagraphs) {
     const doc = { name, paragraphs };
     shown = '';
     setting('position', '0');
+    setting('picked', '-');
+    setting('top', '-');
     render(doc);
     scrollTo(0, 0);
     say('');
@@ -695,7 +699,12 @@ for (const type of ['dragover', 'dragleave', 'drop']) $('drop').addEventListener
 });
 $('read').addEventListener('click', () => {
   if (!$('paste').value.trim()) { say('영어 글을 먼저 붙여 넣어 주세요.'); return; }
-  open('붙여 넣은 글', () => paragraphsFromText($('paste').value));
+  open('붙여 넣은 글', () => paragraphsFromText($('paste').value)).then(() => {
+    if ($('reader').hidden) return;
+    clearTimeout(draftTimer);
+    $('paste').value = '';
+    keep('draft', '');
+  });
 });
 $('sample').addEventListener('click', () => open('예문', () => paragraphsFromText(SAMPLE)));
 
@@ -762,6 +771,33 @@ $('openNew').addEventListener('click', () => {
   offerResume();
 });
 offerResume();
+
+// 페이지가 다시 열려도 읽던 글, 고른 문장, 보던 위치를 그대로 되살립니다.
+async function restore() {
+  if (setting('reading') !== '1') return;
+  const [top, picked] = [setting('top'), setting('picked')];
+  const doc = await load('doc');
+  if (!doc || busy || !$('reader').hidden) return;
+  shown = '';
+  render(doc);
+  const list = picked.split(',').map(Number).filter(i => picked !== '' && sentences[i]);
+  if (list.length) showSentences(list);
+  const [index, offset] = top.split(',').map(Number);
+  if (top && sentences[index]) {
+    const move = () => { jumpedAt = Date.now(); scrollBy({ top: sentences[index].node.getBoundingClientRect().top - offset, behavior: 'instant' }); };
+    move();
+    requestAnimationFrame(move);
+  }
+}
+history.scrollRestoration = 'manual';
+restore();
+// 붙여 넣다가 페이지가 다시 열려도 쓰던 글이 남게 합니다.
+let draftTimer = 0;
+$('paste').addEventListener('input', () => {
+  clearTimeout(draftTimer);
+  draftTimer = setTimeout(() => keep('draft', $('paste').value), 300);
+});
+load('draft').then(text => { if (text && !$('paste').value) $('paste').value = text; });
 
 /* 연결 설정 */
 $('openSettings').addEventListener('click', () => {

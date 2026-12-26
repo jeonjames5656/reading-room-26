@@ -59,7 +59,7 @@ const setting = (key, value) => {
 
 /* API */
 const connected = () => Boolean(setting('url') && setting('password'));
-const SERVER_VERSION = 2;
+const SERVER_VERSION = 3;
 async function api(payload, timeout = 60000) {
   if (!connected()) throw new Error('not_connected');
   const response = await fetch(setting('url'), {
@@ -75,7 +75,7 @@ async function api(payload, timeout = 60000) {
 }
 const messageOf = error => ERRORS[error.message] || '연결하지 못했습니다. 잠시 뒤 다시 눌러 주세요.';
 
-/* 문장 분석: 누른 문장과 바로 뒤 문장들을 함께 요청해 미리 준비합니다. */
+/* 문장 분석: 누른 문장은 혼자 먼저 묻고, 뒤 문장들은 따로 묶어 미리 준비합니다. */
 let sentences = [];
 let version = 0;
 const analyses = new Map();
@@ -85,35 +85,55 @@ async function analyze(index) {
   const text = sentences[index].text;
   if (analyses.has(text)) return analyses.get(text);
   if (pending.has(text)) return pending.get(text);
-  const mine = version;
-  const job = (async () => {
-    const saved = await load('a2:' + text);
-    if (saved) { analyses.set(text, saved); return saved; }
-    const batch = [text];
-    let size = text.length;
-    for (let i = index + 1; i < sentences.length && batch.length < BATCH; i++) {
-      const next = sentences[i].text;
-      if (analyses.has(next) || pending.has(next) || batch.includes(next)) break;
-      if ((size += next.length) > 1200) break;
-      batch.push(next);
-    }
-    const context = sentences.slice(Math.max(0, index - 2), index).map(s => s.text).join(' ');
-    const request = api({ action: 'analyze', sentences: batch, context });
-    const each = i => request.then(result => {
-      const item = { ...result.sentences[i], mode: result.mode, notice: result.notice };
-      if (mine === version) analyses.set(batch[i], item);
-      if (result.mode === 'ai') keep('a2:' + batch[i], item);
-      return item;
-    });
-    batch.slice(1).forEach((next, i) => {
-      const extra = each(i + 1).finally(() => pending.delete(next));
-      extra.catch(() => {});
-      pending.set(next, extra);
-    });
-    return each(0);
-  })().finally(() => pending.delete(text));
+  const job = load('a2:' + text).then(saved => {
+    if (!saved) return requestAnalysis([index])[0];
+    analyses.set(text, saved);
+    return saved;
+  }).finally(() => pending.delete(text));
   pending.set(text, job);
   return job;
+}
+
+function requestAnalysis(indexes) {
+  const mine = version;
+  const texts = indexes.map(i => sentences[i].text);
+  const context = sentences.slice(Math.max(0, indexes[0] - 2), indexes[0]).map(s => s.text).join(' ');
+  const started = Date.now();
+  const request = api({ action: 'analyze', sentences: texts, context }).then(result => {
+    logTime(`분석 ${texts.length}문장`, started, result);
+    return result;
+  });
+  return texts.map((text, i) => request.then(result => {
+    const item = { ...result.sentences[i], mode: result.mode, notice: result.notice };
+    if (mine === version) analyses.set(text, item);
+    if (result.mode === 'ai') keep('a2:' + text, item);
+    return item;
+  }));
+}
+
+// 다음 문장이 아직 준비되지 않았으면 뒤 문장 3개를 한 번에 받아 둡니다.
+async function prepareNext(index) {
+  if (!connected()) return;
+  const mine = version;
+  const batch = [];
+  let size = 0;
+  for (let i = index + 1; i < sentences.length && batch.length < BATCH; i++) {
+    const text = sentences[i].text;
+    if (analyses.has(text) || pending.has(text)) break;
+    const saved = await load('a2:' + text);
+    if (mine !== version || pending.has(text)) return;
+    if (saved) { analyses.set(text, saved); break; }
+    if (batch.length && (size += text.length) > 1200) break;
+    if (batch.some(k => sentences[k].text === text)) break;
+    batch.push(i);
+  }
+  if (!batch.length) return;
+  requestAnalysis(batch).forEach((job, k) => {
+    const text = sentences[batch[k]].text;
+    const wrapped = job.finally(() => pending.delete(text));
+    wrapped.catch(() => {});
+    pending.set(text, wrapped);
+  });
 }
 
 /* 단어 뜻 */
@@ -375,6 +395,7 @@ async function showSentences(indexes) {
       if (shown === id && !done.has(n)) drawItem(items[n], sentences[indexes[n]].text, { translation, waiting: true });
     });
   }).catch(() => {});
+  prepareNext(indexes.at(-1));
   for (const [n, i] of indexes.entries()) {
     if (shown !== id) return;
     try {
@@ -478,8 +499,10 @@ async function showOverview() {
     const key = 'o:' + Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
     result = await load(key);
     if (!result) {
-      const { summary, outline } = await api({ action: 'overview', paragraphs: texts });
-      result = { summary, outline };
+      const started = Date.now();
+      const answer = await api({ action: 'overview', paragraphs: texts });
+      logTime('개요', started, answer);
+      result = { summary: answer.summary, outline: answer.outline };
       keep(key, result);
     }
   } catch (error) {
@@ -637,15 +660,21 @@ new ResizeObserver(() => {
 }).observe(article);
 
 // 화면 문제를 찾기 위한 기록입니다. 크기와 위치 숫자만 남기고 책 내용은 남기지 않습니다.
+function addLog(line) {
+  const time = new Date().toLocaleTimeString('ko-KR', { hour12: false });
+  setting('log', [...setting('log').split('\n').slice(-29), `${time} · ${line}`].join('\n').trim());
+}
+function logTime(name, started, result) {
+  addLog(`${name} · 전체 ${((Date.now() - started) / 1000).toFixed(1)}초 · AI ${result.ms ? (result.ms / 1000).toFixed(1) + '초' : '-'} · ${result.model || result.notice || '예전 서버'}`);
+}
 function note(event) {
   const box = article.getBoundingClientRect();
   const probe = document.elementFromPoint(box.left + box.width / 2, innerHeight * 0.3);
-  const line = [new Date().toLocaleTimeString('ko-KR', { hour12: false }), event, `창 ${innerWidth}x${innerHeight}`,
+  addLog([event, `창 ${innerWidth}x${innerHeight}`,
     `스크롤 ${Math.round(scrollY)}/${document.documentElement.scrollHeight}`,
     `읽기 ${$('reader').hidden ? '닫힘' : '열림'}`, `문장 ${sentences.length}`,
     `본문 ${[box.left, box.top, box.width, box.height].map(Math.round).join(',')}`,
-    `가운데 ${probe ? probe.tagName + (probe.id ? '#' + probe.id : '') + (probe.className ? '.' + probe.className : '') : '없음'}`].join(' · ');
-  setting('log', [...setting('log').split('\n').slice(-29), line].join('\n').trim());
+    `가운데 ${probe ? probe.tagName + (probe.id ? '#' + probe.id : '') + (probe.className ? '.' + probe.className : '') : '없음'}`].join(' · '));
 }
 let resizeTimer = 0;
 addEventListener('resize', () => {
@@ -668,7 +697,7 @@ addEventListener('resize', () => {
 addEventListener('pagehide', () => note('페이지 닫힘'));
 $('copyLog').addEventListener('click', async () => {
   note('복사');
-  const text = `버전 7\n${navigator.userAgent}\n틀 안: ${window !== window.top}\n${setting('log')}`;
+  const text = `버전 8\n${navigator.userAgent}\n틀 안: ${window !== window.top}\n${setting('log')}`;
   try {
     await navigator.clipboard.writeText(text);
     $('settingsStatus').textContent = '복사했습니다. 채팅에 붙여 넣어 주세요.';

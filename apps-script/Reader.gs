@@ -5,7 +5,7 @@
 //   GEMINI_MODEL    : 선택 사항. 다른 모델을 쓸 때만 추가
 const DEFAULT_MODEL = 'gemini-flash-latest';
 const BACKUP_MODELS = ['gemini-flash-lite-latest', 'gemini-flash-latest'];
-const VERSION = 2;
+const VERSION = 3;
 const MAX_SENTENCES = 4;
 const MAX_TEXT = 4000;
 const MAX_OVERVIEW = 30000;
@@ -72,7 +72,9 @@ function doPost(event) {
         || list.join('').length > MAX_OVERVIEW) return json_({ ok: false, error: 'invalid_request' });
       if (!PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY')) return json_({ ok: false, error: 'no_key' });
       try {
-        return json_(Object.assign({ ok: true }, overview_(list)));
+        const started = Date.now();
+        const result = overview_(list);
+        return json_(Object.assign({ ok: true, ms: Date.now() - started, model: usedModel_ }, result));
       } catch (error) {
         console.error(error);
         return json_({ ok: false, error: error.message === 'quota' ? 'quota' : 'ai_error' });
@@ -99,7 +101,9 @@ function withFallback_(ai, basic) {
   let notice = 'no_key';
   if (PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY')) {
     try {
-      return Object.assign({ ok: true, mode: 'ai' }, ai());
+      const started = Date.now();
+      const result = ai();
+      return Object.assign({ ok: true, mode: 'ai', ms: Date.now() - started, model: usedModel_ }, result);
     } catch (error) {
       console.error(error);
       notice = error.message === 'quota' ? 'quota' : 'ai_error';
@@ -127,7 +131,7 @@ function analyze_(sentences, context) {
     + 'role=그 조각의 역할, text=영어 원문 그대로, ko=그 조각의 짧은 한국어 뜻(관계절이면 무엇을 꾸미는지도). '
     + 'points=독해할 때 오해하기 쉬운 구문만 0~3개(도치, 생략, 관계절의 선행사, 분사구문, 가정법, 가주어, 병렬, 비교, 수식 범위 등). '
     + '단순한 문장이면 빈 배열로 두고 억지로 만들지 마라. phrase=본문 어구, title=구문 이름, explain=왜 주의해야 하고 어떻게 읽는지 한국어 1~2문장. '
-    + 'words=관사·인칭대명사·be동사를 뺀 문장의 단어들. ' + WORD_RULES_ + DATA_RULE_
+    + 'words=사전 뜻만으로는 오해하기 쉬운 단어나 숙어의 핵심 단어만 0~4개. 쉬운 단어는 넣지 마라. ' + WORD_RULES_ + DATA_RULE_
     + JSON.stringify({ context: context, sentences: sentences }),
     {
       type: 'OBJECT',
@@ -185,7 +189,29 @@ function gemini_(prompt, schema) {
   }
 }
 
+// 답하기 전에 오래 생각하지 않게 해서 속도를 높입니다. 이 설정을 받지 않는 모델이면 설정을 바꿔 다시 묻습니다.
+let usedModel_ = '';
 function ask_(model, prompt, schema) {
+  usedModel_ = model;
+  const cache = CacheService.getScriptCache();
+  const key = 'thinking:' + model;
+  const levels = ['MINIMAL', 'LOW', 'DEFAULT'];
+  let index = Math.max(0, levels.indexOf(cache.get(key)));
+  for (;;) {
+    try {
+      const result = request_(model, prompt, schema, levels[index]);
+      cache.put(key, levels[index], 21600);
+      return result;
+    } catch (error) {
+      if (!/^gemini_400/.test(error.message) || index === levels.length - 1) throw error;
+      index += 1;
+    }
+  }
+}
+
+function request_(model, prompt, schema, level) {
+  const config = { responseMimeType: 'application/json', responseSchema: schema };
+  if (level !== 'DEFAULT') config.thinkingConfig = { thinkingLevel: level };
   const props = PropertiesService.getScriptProperties();
   const response = UrlFetchApp.fetch(
     'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
@@ -194,7 +220,7 @@ function ask_(model, prompt, schema) {
       headers: { 'x-goog-api-key': props.getProperty('GEMINI_API_KEY') },
       payload: JSON.stringify({
         contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        generationConfig: { responseMimeType: 'application/json', responseSchema: schema },
+        generationConfig: config,
       }),
       muteHttpExceptions: true,
     });

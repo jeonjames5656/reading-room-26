@@ -608,10 +608,37 @@ document.addEventListener('keydown', event => {
   goTo(next);
 });
 
+// 창 크기를 바꿔도 읽던 자리가 그대로 보이게 합니다.
+let place = null;
+let textWidth = 0;
+function rememberPlace() {
+  const box = article.getBoundingClientRect();
+  if ($('reader').hidden || Math.abs(box.width - textWidth) > 1) return; // 크기가 바뀌는 중에는 기억을 유지합니다.
+  const top = document.querySelector('header').offsetHeight;
+  for (const dy of [20, 45, 70, 95]) {
+    const node = document.elementFromPoint(box.left + box.width / 3, top + dy)?.closest('.s');
+    if (node) { place = { node, top: node.getBoundingClientRect().top }; return; }
+  }
+  place = null;
+}
+new ResizeObserver(() => {
+  const width = article.getBoundingClientRect().width;
+  if (!width || Math.abs(width - textWidth) <= 1) return;
+  const first = !textWidth;
+  textWidth = width;
+  if (!first && place?.node.isConnected && scrollY > 0) {
+    jumpedAt = Date.now();
+    scrollBy({ top: place.node.getBoundingClientRect().top - place.top, behavior: 'instant' });
+  }
+  showProgress();
+  rememberPlace();
+}).observe(article);
+
 let scrollTimer = 0;
 addEventListener('scroll', () => {
   hideTip();
   showProgress();
+  rememberPlace();
   clearTimeout(scrollTimer);
   if (!$('follow').checked || $('reader').hidden) return;
   scrollTimer = setTimeout(() => {

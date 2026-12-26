@@ -33,7 +33,7 @@ textarea,dialog input{width:100%;margin-top:.3rem;padding:.7rem;border:1px solid
 
 #reader{display:grid;grid-template-columns:minmax(0,46rem) minmax(19rem,26rem);gap:1.75rem;justify-content:center;padding:1.75rem 1.25rem 40vh}
 #text{align-self:start;padding:clamp(1.4rem,4vw,3.5rem);border-radius:1rem;background:var(--card);box-shadow:var(--shadow);font:1.22rem/1.95 Georgia,"Times New Roman",serif;word-break:normal}
-#text p{margin:0 0 1.2em;scroll-margin-top:6rem;content-visibility:auto;contain-intrinsic-size:auto 8rem}
+#text p{margin:0 0 1.2em;scroll-margin-top:6rem}
 #text p:last-child{margin-bottom:0}
 #text .page{margin:2em 0 1em;padding-top:.5em;border-top:1px solid var(--line);font:.8rem system-ui,sans-serif;color:var(--muted)}
 .s{cursor:pointer;border-radius:.2rem}.s.on{background:var(--mark);box-decoration-break:clone;-webkit-box-decoration-break:clone}

@@ -16,7 +16,18 @@ export function splitSentences(paragraph) {
 export function paragraphsFromText(raw) {
   const text = raw.replace(/\r\n?/g, '\n').replace(/\u00ad/g, '').trim();
   // 빈 줄이 있으면 빈 줄 기준, 없으면 줄마다 한 문단으로 봅니다.
-  const blocks = /\n\s*\n/.test(text) ? text.split(/\n\s*\n+/) : text.split('\n');
+  const lines = text.split('\n');
+  // PDF나 메일에서 복사해 문장 중간에 줄이 끊긴 글은 줄을 다시 이어 붙입니다.
+  const cut = lines.slice(0, -1).filter(l => !/[.!?:]["”’)]*\s*$/.test(l)).length;
+  const wrapped = lines.length > 2 && cut / (lines.length - 1) > 0.5 && Math.max(...lines.map(l => l.length)) <= 120;
+  const widest = Math.max(...lines.map(l => l.length));
+  const blocks = /\n\s*\n/.test(text) ? text.split(/\n\s*\n+/) : !wrapped ? lines
+    : lines.reduce((out, line, i) => {
+      const before = lines[i - 1] || '';
+      if (!i || (/[.!?:]["”’)]*\s*$/.test(before) && before.length < widest * 0.75)) out.push(line);
+      else out[out.length - 1] += '\n' + line;
+      return out;
+    }, []);
   return blocks.map(b => joinLines(b.split('\n'))).filter(Boolean).map(text => ({ text }));
 }
 

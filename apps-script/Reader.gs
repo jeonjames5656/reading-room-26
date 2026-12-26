@@ -4,8 +4,11 @@
 //   READER_PASSWORD : readerSetup을 실행하면 자동으로 만들어짐
 //   GEMINI_MODEL    : 선택 사항. 다른 모델을 쓸 때만 추가
 const DEFAULT_MODEL = 'gemini-flash-latest';
+const BACKUP_MODELS = ['gemini-flash-lite-latest', 'gemini-flash-latest'];
+const VERSION = 2;
 const MAX_SENTENCES = 4;
 const MAX_TEXT = 4000;
+const MAX_OVERVIEW = 30000;
 
 // 배포 전에 편집기에서 한 번 실행합니다. 실행 로그에 접속 비밀번호가 나옵니다.
 function readerSetup() {
@@ -32,14 +35,22 @@ function doGet() {
 function doPost(event) {
   try {
     const body = event && event.postData && event.postData.contents;
-    if (typeof body !== 'string' || body.length > 20000) return json_({ ok: false, error: 'invalid_request' });
+    if (typeof body !== 'string' || body.length > 60000) return json_({ ok: false, error: 'invalid_request' });
     const data = JSON.parse(body);
     const password = PropertiesService.getScriptProperties().getProperty('READER_PASSWORD');
     if (!password) return json_({ ok: false, error: 'setup_required' });
     if (data.password !== password) return json_({ ok: false, error: 'wrong_password' });
 
     if (data.action === 'ping') {
-      return json_({ ok: true, ai: Boolean(PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY')) });
+      return json_({ ok: true, version: VERSION, ai: Boolean(PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY')) });
+    }
+    if (data.action === 'translate') {
+      // AI 분석을 기다리는 동안 먼저 보여 줄 구글 번역입니다.
+      const list = data.sentences;
+      if (!Array.isArray(list) || !list.length || list.length > 8
+        || list.some(function (s) { return typeof s !== 'string' || !s.trim(); })
+        || list.join('').length > MAX_TEXT * 2) return json_({ ok: false, error: 'invalid_request' });
+      return json_({ ok: true, translations: list.map(function (s) { return LanguageApp.translate(s, 'en', 'ko'); }) });
     }
     if (data.action === 'analyze') {
       const list = data.sentences;
@@ -50,9 +61,22 @@ function doPost(event) {
         function () { return analyze_(list, String(data.context || '').slice(-600)); },
         function () {
           return { sentences: list.map(function (s) {
-            return { translation: LanguageApp.translate(s, 'en', 'ko'), structure: '', points: [], words: [] };
+            return { translation: LanguageApp.translate(s, 'en', 'ko'), chunks: [], points: [], words: [] };
           }) };
         }));
+    }
+    if (data.action === 'overview') {
+      const list = data.paragraphs;
+      if (!Array.isArray(list) || !list.length || list.length > 1000
+        || list.some(function (p) { return typeof p !== 'string'; })
+        || list.join('').length > MAX_OVERVIEW) return json_({ ok: false, error: 'invalid_request' });
+      if (!PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY')) return json_({ ok: false, error: 'no_key' });
+      try {
+        return json_(Object.assign({ ok: true }, overview_(list)));
+      } catch (error) {
+        console.error(error);
+        return json_({ ok: false, error: error.message === 'quota' ? 'quota' : 'ai_error' });
+      }
     }
     if (data.action === 'word') {
       const word = String(data.word || '').slice(0, 60);
@@ -99,7 +123,8 @@ function analyze_(sentences, context) {
   const result = gemini_(
     '너는 영어 원서를 읽는 한국인 독자를 돕는 영어 교사다. sentences의 각 문장을 순서대로 빠짐없이 하나씩 분석하라. '
     + 'translation=문맥에 맞는 자연스러운 한국어 번역. '
-    + 'structure=문장 뼈대를 "주어: … / 동사: … / 목적어: …" 형식으로, 영어 원문 어구를 인용해 한 줄로. '
+    + 'chunks=문장 전체를 앞에서부터 순서대로 빠짐없이 의미 단위로 나눈 조각. 주절을 기준으로 나누고 긴 종속절·관계절은 따로 한 조각으로 둔다. '
+    + 'role=그 조각의 역할, text=영어 원문 그대로, ko=그 조각의 짧은 한국어 뜻(관계절이면 무엇을 꾸미는지도). '
     + 'points=독해할 때 오해하기 쉬운 구문만 0~3개(도치, 생략, 관계절의 선행사, 분사구문, 가정법, 가주어, 병렬, 비교, 수식 범위 등). '
     + '단순한 문장이면 빈 배열로 두고 억지로 만들지 마라. phrase=본문 어구, title=구문 이름, explain=왜 주의해야 하고 어떻게 읽는지 한국어 1~2문장. '
     + 'words=관사·인칭대명사·be동사를 뺀 문장의 단어들. ' + WORD_RULES_ + DATA_RULE_
@@ -109,12 +134,15 @@ function analyze_(sentences, context) {
       properties: { sentences: { type: 'ARRAY', items: {
         type: 'OBJECT',
         properties: {
-          translation: TEXT_, structure: TEXT_,
+          translation: TEXT_,
+          chunks: { type: 'ARRAY', items: { type: 'OBJECT',
+            properties: { role: { type: 'STRING', enum: ['주어', '동사', '목적어', '보어', '수식어', '종속절', '연결어'] }, text: TEXT_, ko: TEXT_ },
+            required: ['role', 'text', 'ko'] } },
           points: { type: 'ARRAY', items: { type: 'OBJECT',
             properties: { phrase: TEXT_, title: TEXT_, explain: TEXT_ }, required: ['phrase', 'title', 'explain'] } },
           words: { type: 'ARRAY', items: WORD_ },
         },
-        required: ['translation', 'structure', 'points', 'words'],
+        required: ['translation', 'chunks', 'points', 'words'],
       } } },
       required: ['sentences'],
     });
@@ -122,14 +150,43 @@ function analyze_(sentences, context) {
   return result;
 }
 
+// 글을 읽기 전에 보여 줄 요약과 구조입니다. start는 그 부분이 시작되는 문단 번호입니다.
+function overview_(paragraphs) {
+  return gemini_(
+    '너는 영어 원서를 읽는 한국인 독자를 돕는 교사다. 독자가 읽기 전에 볼 글의 개요를 한국어로 써라. 본문에 있는 내용만 쓰고 추측하지 마라. '
+    + 'summary=글 전체의 핵심을 2~3문장으로 요약. '
+    + 'outline=글의 흐름에 따라 나눈 구조를 순서대로 2~8개(아주 짧은 글이면 1개도 된다). '
+    + 'start=그 부분이 시작되는 문단의 n, title=그 부분의 역할이나 주제를 짧은 제목으로, gist=핵심 내용을 한 문장으로. ' + DATA_RULE_
+    + JSON.stringify({ paragraphs: paragraphs.map(function (text, n) { return { n: n, text: text }; }) }),
+    {
+      type: 'OBJECT',
+      properties: {
+        summary: TEXT_,
+        outline: { type: 'ARRAY', items: { type: 'OBJECT',
+          properties: { start: { type: 'INTEGER' }, title: TEXT_, gist: TEXT_ }, required: ['start', 'title', 'gist'] } },
+      },
+      required: ['summary', 'outline'],
+    });
+}
+
 function word_(word, sentence) {
   return { word: gemini_('문장 속 단어의 뜻을 한국어로 설명하라. ' + WORD_RULES_ + DATA_RULE_
     + JSON.stringify({ word: word, sentence: sentence }), WORD_) };
 }
 
+// 모델이 바쁘거나(503) 한도를 넘으면(429) 다른 모델로 한 번 더 시도합니다.
 function gemini_(prompt, schema) {
+  const first = PropertiesService.getScriptProperties().getProperty('GEMINI_MODEL') || DEFAULT_MODEL;
+  try {
+    return ask_(first, prompt, schema);
+  } catch (error) {
+    if (!/^(quota|gemini_(404|5\d\d))/.test(error.message)) throw error;
+    return ask_(BACKUP_MODELS.find(function (m) { return m !== first; }), prompt, schema);
+  }
+}
+
+function ask_(model, prompt, schema) {
   const props = PropertiesService.getScriptProperties();
-  const model = props.getProperty('GEMINI_MODEL') || DEFAULT_MODEL;
   const response = UrlFetchApp.fetch(
     'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
       method: 'post',

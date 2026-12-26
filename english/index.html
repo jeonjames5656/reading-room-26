@@ -31,7 +31,11 @@
 
 <main id="reader" hidden>
   <article id="text" lang="en"></article>
-  <aside id="panel" aria-live="polite"><p class="muted">단어에 마우스를 올리면 뜻이, 문장을 누르거나 드래그하면 번역과 구문이 나옵니다.</p></aside>
+  <aside id="panel">
+    <div class="tabs"><button id="tabOverview" type="button" aria-pressed="true">글 개요</button><button id="tabDetail" type="button" aria-pressed="false">번역·구문</button></div>
+    <div id="overview" aria-live="polite"></div>
+    <div id="detail" aria-live="polite" hidden></div>
+  </aside>
 </main>
 
 <div id="tip" role="tooltip" hidden></div>

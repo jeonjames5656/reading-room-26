@@ -59,13 +59,14 @@ const setting = (key, value) => {
 
 /* API */
 const connected = () => Boolean(setting('url') && setting('password'));
-async function api(payload) {
+const SERVER_VERSION = 2;
+async function api(payload, timeout = 60000) {
   if (!connected()) throw new Error('not_connected');
   const response = await fetch(setting('url'), {
     method: 'POST', credentials: 'omit', redirect: 'follow',
     headers: { 'Content-Type': 'text/plain' },
     body: JSON.stringify({ ...payload, password: setting('password') }),
-    signal: AbortSignal.timeout(90000),
+    signal: AbortSignal.timeout(timeout),
   });
   if (!response.ok) throw new Error('request_failed');
   const result = await response.json();
@@ -86,7 +87,7 @@ async function analyze(index) {
   if (pending.has(text)) return pending.get(text);
   const mine = version;
   const job = (async () => {
-    const saved = await load('a:' + text);
+    const saved = await load('a2:' + text);
     if (saved) { analyses.set(text, saved); return saved; }
     const batch = [text];
     let size = text.length;
@@ -101,7 +102,7 @@ async function analyze(index) {
     const each = i => request.then(result => {
       const item = { ...result.sentences[i], mode: result.mode, notice: result.notice };
       if (mine === version) analyses.set(batch[i], item);
-      if (result.mode === 'ai') keep('a:' + batch[i], item);
+      if (result.mode === 'ai') keep('a2:' + batch[i], item);
       return item;
     });
     batch.slice(1).forEach((next, i) => {
@@ -162,9 +163,11 @@ function render(doc) {
   analyses.clear(); pending.clear(); words.clear();
   sentences = [];
   const fragment = document.createDocumentFragment();
+  const nodes = [];
   for (const paragraph of doc.paragraphs) {
     if (paragraph.page) fragment.append(el('div', 'page', `${paragraph.page}쪽`));
     const p = el('p');
+    nodes.push({ text: paragraph.text, node: p, first: sentences.length });
     for (const part of splitSentences(paragraph.text)) {
       const span = el('span', 's', part);
       span.dataset.i = sentences.length;
@@ -176,6 +179,8 @@ function render(doc) {
   $('text').replaceChildren(fragment);
   $('start').hidden = true;
   $('reader').hidden = false;
+  $('detail').replaceChildren(el('p', 'muted', '단어에 마우스를 올리면 뜻이, 문장을 누르거나 드래그하면 번역과 구문이 나옵니다.'));
+  startOverview(nodes);
   document.title = `${doc.name} | 영어책 독서 도우미`;
 }
 
@@ -243,27 +248,52 @@ function showTip(node, delay) {
 let shown = '';
 async function showSentences(indexes) {
   const id = indexes.join(',');
-  if (id === shown) return;
+  if (id === shown) { showTab('detail'); return; }
   shown = id;
+  showTab('detail');
   document.querySelectorAll('.s.on').forEach(n => n.classList.remove('on'));
   indexes.forEach(i => sentences[i].node.classList.add('on'));
   setting('position', String(indexes[0]));
   const items = indexes.map(() => el('div', 'item'));
-  $('panel').replaceChildren(...items);
-  $('panel').scrollTop = 0;
+  $('detail').replaceChildren(...items);
+  $('detail').scrollTop = 0;
   indexes.forEach((i, n) => drawItem(items[n], sentences[i].text, null));
+  // AI가 늦어도 번역은 먼저 볼 수 있게 구글 번역을 함께 요청합니다.
+  const done = new Set();
+  const quick = [];
+  const fast = new Promise(resolve => setTimeout(resolve, 250)).then(async () => {
+    if (!connected() || shown !== id || indexes.every(i => analyses.has(sentences[i].text))) return;
+    const { translations } = await api({ action: 'translate', sentences: indexes.map(i => sentences[i].text) }, 20000);
+    translations.forEach((translation, n) => {
+      quick[n] = translation;
+      if (shown === id && !done.has(n)) drawItem(items[n], sentences[indexes[n]].text, { translation, waiting: true });
+    });
+  }).catch(() => {});
   for (const [n, i] of indexes.entries()) {
     if (shown !== id) return;
     try {
       const result = await analyze(i);
+      done.add(n);
       if (shown === id) drawItem(items[n], sentences[i].text, result);
     } catch (error) {
-      if (shown === id) drawItem(items[n], sentences[i].text, { error: messageOf(error) });
-      shown = shown === id ? '' : shown; // 다시 누르면 재시도합니다.
-      if (n < indexes.length - 1) items.slice(n + 1).forEach((item, k) => drawItem(item, sentences[indexes[n + 1 + k]].text, { error: messageOf(error) }));
+      await fast;
+      if (shown !== id) return;
+      indexes.forEach((index, k) => {
+        if (done.has(k)) return;
+        drawItem(items[k], sentences[index].text, quick[k] ? { translation: quick[k], notice: 'ai_error' } : { error: messageOf(error) });
+      });
+      shown = ''; // 다시 누르면 재시도합니다.
       return;
     }
   }
+}
+
+const ROLES = { 주어: 'subj', 동사: 'verb', 목적어: 'obj', 보어: 'comp', 수식어: 'mod', 종속절: 'clause', 연결어: 'link' };
+// 예전 서버는 뼈대를 "주어: … / 동사: …" 한 줄로 보내므로 같은 모양으로 바꿉니다.
+function chunksOf(result) {
+  if (result?.chunks) return result.chunks;
+  return (result?.structure || '').split(/\s+\/\s+/).map(part => part.match(/^([^:]{1,12}):\s*(.+)$/)).filter(Boolean)
+    .map(([, role, text]) => ({ role: role.trim(), text }));
 }
 
 function drawItem(box, text, result) {
@@ -271,7 +301,18 @@ function drawItem(box, text, result) {
   if (!result) nodes.push(el('p', 'muted', '번역하는 중…'));
   else if (result.error) nodes.push(el('p', 'muted', result.error));
   else nodes.push(el('p', 'ko', result.translation));
-  if (result?.structure) nodes.push(el('h3', '', '문장 뼈대'), el('p', '', result.structure));
+  if (result?.waiting) nodes.push(el('small', '', '빠른 번역입니다. AI가 문장 뼈대와 구문을 살펴보는 중…'));
+  const chunks = chunksOf(result);
+  if (chunks.length) {
+    const row = el('div', 'chunks');
+    for (const chunk of chunks) {
+      const card = el('div', 'chunk ' + (ROLES[chunk.role] || 'mod'));
+      card.append(el('b', '', chunk.role), el('span', 'en', chunk.text));
+      if (chunk.ko) card.append(el('small', '', chunk.ko));
+      row.append(card);
+    }
+    nodes.push(el('h3', '', '문장 뼈대'), row);
+  }
   const ai = result?.mode === 'ai';
   const points = ai ? result.points : localPoints(text);
   if (points.length || result) nodes.push(el('h3', '', ai ? '주의할 구문' : '주의할 구문 (자동 추정)'));
@@ -283,6 +324,127 @@ function drawItem(box, text, result) {
   if (!points.length && result) nodes.push(el('p', 'muted', '특별히 주의할 구문을 찾지 못했습니다.'));
   if (result?.notice) nodes.push(el('small', '', NOTICES[result.notice] || ''));
   box.replaceChildren(...nodes);
+}
+
+/* 글 개요: 읽기 전에 요약과 구조를 옆에 보여 줍니다. 긴 책은 여러 부분으로 나눕니다. */
+const PART_SIZE = 24000;
+let parts = [];
+let partNow = 0;
+let overviewRun = 0;
+let jumpedAt = 0;
+function showTab(name) {
+  for (const [id, tab] of [['overview', 'tabOverview'], ['detail', 'tabDetail']]) {
+    $(id).hidden = id !== name;
+    $(tab).setAttribute('aria-pressed', String(id === name));
+  }
+}
+$('tabOverview').addEventListener('click', () => { showTab('overview'); $('panel').scrollTop = 0; });
+$('tabDetail').addEventListener('click', () => showTab('detail'));
+
+function startOverview(nodes) {
+  parts = [];
+  let size = Infinity;
+  for (const item of nodes) {
+    // 한 문단이 지나치게 길면 개요를 만들 때만 앞부분을 씁니다.
+    const text = item.text.slice(0, PART_SIZE);
+    if (size + text.length > PART_SIZE || parts.at(-1).length >= 900) { parts.push([]); size = 0; }
+    parts.at(-1).push({ ...item, text });
+    size += text.length;
+  }
+  const position = Number(setting('position')) || 0;
+  partNow = Math.max(0, parts.findLastIndex(p => p[0].first <= position));
+  showTab('overview');
+  showOverview();
+}
+
+async function showOverview() {
+  const run = ++overviewRun;
+  const part = parts[partNow];
+  $('panel').scrollTop = 0;
+  drawOverview(part, null);
+  let result;
+  try {
+    if (!connected()) throw new Error('not_connected');
+    const texts = part.map(p => p.text);
+    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(texts)));
+    const key = 'o:' + Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
+    result = await load(key);
+    if (!result) {
+      const { summary, outline } = await api({ action: 'overview', paragraphs: texts });
+      result = { summary, outline };
+      keep(key, result);
+    }
+  } catch (error) {
+    result = { error: OVERVIEW_ERRORS[error.message] || messageOf(error), outline: localOutline(part) };
+  }
+  if (run === overviewRun) drawOverview(part, result);
+}
+const OVERVIEW_ERRORS = {
+  not_connected: '연결 설정을 마치면 한국어 요약이 나옵니다.',
+  invalid_request: 'Apps Script가 예전 코드입니다. 새 Reader.gs로 바꾸고 새 버전으로 배포해 주세요.',
+  no_key: 'AI 키가 없어 요약을 만들지 못했습니다.',
+  quota: 'AI 사용 한도를 넘어 요약을 만들지 못했습니다. 나중에 다시 시도해 주세요.',
+  ai_error: 'AI가 바빠서 요약을 만들지 못했습니다. 잠시 뒤 다시 시도해 주세요.',
+};
+
+// AI가 없을 때는 소제목이나 각 문단의 첫 문장으로 흐름만 보여 줍니다.
+function localOutline(part) {
+  const all = part.map((p, start) => ({ start, text: p.text }));
+  const heads = all.filter(p => p.text.length < 80 && !/[.!?,;:]["”’)]*$/.test(p.text) && /[A-Za-z]{3}/.test(p.text));
+  const list = heads.length >= 2 ? heads : all.filter(p => p.text.length >= 40);
+  const step = Math.max(1, Math.ceil(list.length / 12));
+  return list.filter((_, i) => i % step === 0).map(p => {
+    const first = splitSentences(p.text)[0]?.trim() || p.text;
+    return { start: p.start, title: '', gist: first.length > 110 ? first.slice(0, 110) + '…' : first };
+  });
+}
+
+function drawOverview(part, result) {
+  const nodes = [];
+  if (parts.length > 1) {
+    const row = el('div', 'row');
+    const move = (label, by) => {
+      const button = el('button', '', label);
+      button.type = 'button';
+      button.disabled = !parts[partNow + by];
+      button.onclick = () => { partNow += by; showOverview(); };
+      return button;
+    };
+    row.append(move('← 이전', -1), el('span', 'muted', `${partNow + 1} / ${parts.length} 부분`), move('다음 →', 1));
+    nodes.push(row);
+  }
+  nodes.push(el('h3', '', '요약'));
+  if (!result) nodes.push(el('p', 'muted', '글을 살펴보는 중…'));
+  else if (result.error) {
+    nodes.push(el('p', 'muted', result.error));
+    if (connected()) {
+      const retry = el('button', '', '다시 시도');
+      retry.type = 'button';
+      retry.onclick = showOverview;
+      nodes.push(retry);
+    }
+  } else nodes.push(el('p', 'ko', result.summary));
+  if (result?.outline.length) {
+    nodes.push(el('h3', '', result.error ? '글의 흐름 (자동 추정)' : '글의 구조'));
+    const list = el('ol');
+    result.outline.forEach((item, i) => {
+      const button = el('button');
+      button.type = 'button';
+      if (item.title) button.append(el('b', '', `${i + 1}. ${item.title}`));
+      button.append(el('span', '', item.gist));
+      button.onclick = () => {
+        const target = part[Math.max(0, Math.min(item.start, part.length - 1))].node;
+        jumpedAt = Date.now();
+        target.scrollIntoView();
+        requestAnimationFrame(() => target.scrollIntoView());
+      };
+      const li = el('li');
+      li.append(button);
+      list.append(li);
+    });
+    nodes.push(list, el('small', '', '항목을 누르면 그 부분으로 이동합니다. 문장을 누르면 번역이 나오고, ← → 키로 앞뒤 문장을 볼 수 있습니다.'));
+  }
+  $('overview').replaceChildren(...nodes);
 }
 
 /* 마우스와 터치 */
@@ -328,13 +490,28 @@ document.addEventListener('selectionchange', () => {
   }, 450);
 });
 
+// 문장을 하나 누른 뒤에는 ← → 키로 앞뒤 문장을 볼 수 있습니다.
+document.addEventListener('keydown', event => {
+  if (!['ArrowLeft', 'ArrowRight'].includes(event.key) || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+  if ($('reader').hidden || $('settings').open || event.target.closest?.('input,textarea')) return;
+  const now = sentences.findIndex(s => s.node.classList.contains('on'));
+  const next = now < 0 ? 0 : now + (event.key === 'ArrowRight' ? 1 : -1);
+  if (!sentences[next]) return;
+  event.preventDefault();
+  hideTip();
+  getSelection().removeAllRanges();
+  jumpedAt = Date.now();
+  sentences[next].node.scrollIntoView({ block: 'nearest' });
+  showSentences([next]);
+});
+
 let scrollTimer = 0;
 addEventListener('scroll', () => {
   hideTip();
   clearTimeout(scrollTimer);
   if (!$('follow').checked || $('reader').hidden) return;
   scrollTimer = setTimeout(() => {
-    if (!getSelection().isCollapsed) return;
+    if (!getSelection().isCollapsed || Date.now() - jumpedAt < 1500) return;
     // 화면 위쪽 1/3 지점에 온 문장을 고릅니다.
     const line = innerHeight / 3;
     const box = article.getBoundingClientRect();
@@ -399,6 +576,7 @@ async function offerResume() {
   $('resume').onclick = () => {
     shown = '';
     render(doc);
+    jumpedAt = Date.now(); // 이어 읽을 때 개요가 바로 번역으로 바뀌지 않게 합니다.
     const last = sentences[Number(setting('position'))];
     if (last) { last.node.scrollIntoView({ block: 'center' }); last.node.classList.add('on'); }
   };
@@ -432,6 +610,7 @@ $('save').addEventListener('click', async () => {
   status.textContent = '확인하는 중…';
   try {
     const result = await api({ action: 'ping' });
-    status.textContent = result.ai ? '연결되었습니다. 번역과 AI 구문 설명을 쓸 수 있습니다.' : '연결되었습니다. AI 키가 없어 번역만 됩니다.';
+    status.textContent = (result.version || 1) < SERVER_VERSION ? '연결되었지만 Apps Script가 예전 코드입니다. 새 Reader.gs로 바꾸고 새 버전으로 배포해 주세요.' : result.ai ? '연결되었습니다. 번역과 AI 구문 설명을 쓸 수 있습니다.' : '연결되었습니다. AI 키가 없어 번역만 됩니다.';
+    if (!$('reader').hidden) showOverview();
   } catch (error) { status.textContent = messageOf(error); }
 });

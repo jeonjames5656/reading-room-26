@@ -37,6 +37,30 @@ export function baseForms(word) {
   return out;
 }
 
+// 위키낱말사전에 빠진 기본 단어를 직접 채운 것입니다.
+const EXTRA = Object.fromEntries(`attention|명사|주의, 주목; 관심; 돌봄
+grace|명사|은혜, 은총; 우아함; 식사 기도
+whereas|접속사|~인 반면에; (법률 문서) ~이므로
+no|한정사·부사|하나도 ~ 없는, 어떤 ~도 아닌; 아니요
+yes|부사|네, 예; 맞다
+onto|전치사|~ 위로, ~ 쪽으로
+versus|전치사|~ 대(對); ~와 대비하여
+student|명사|학생; 연구하는 사람
+jesus|이름|예수
+christ|이름|그리스도
+christian|명사·형용사|그리스도인; 기독교의
+christianity|명사|기독교
+bible|명사|성경; (어떤 분야의) 권위 있는 책
+sanctification|명사|성화(聖化), 거룩하게 함
+crucifixion|명사|십자가형; (the Crucifixion) 그리스도의 십자가 죽음
+sermon|명사|설교; 훈계
+parish|명사|교구; 지역 교회 공동체
+ministry|명사|사역, 목회, 성직; (정부의) 부, 부처
+thesis|명사|논지, 주장; 학위 논문
+derive|동사|~에서 얻다, 끌어내다; (from) ~에서 유래하다
+much|한정사·부사|많은 (양의); 훨씬, 매우
+bad|형용사|나쁜; 상한; 심한; 서투른`.split('\n').map(row => { const [w, pos, gloss] = row.split('|'); return [w, ['', [[pos, gloss.split('; ')]]]]; }));
+
 const files = new Map();
 function file(letter) {
   if (!files.has(letter)) {
@@ -57,6 +81,7 @@ export async function koreanMeaning(word) {
     // April 같은 고유명사는 본문에서도 대문자로 시작할 때만 찾습니다.
     const keys = /^[A-Z]/.test(word) ? [base, base[0].toUpperCase() + base.slice(1)] : [base];
     const key = keys.find(k => Object.hasOwn(data, k));
+    if (Object.hasOwn(EXTRA, base)) return { key: base, ipa: '', groups: EXTRA[base][1], own: true };
     return key && { key, ipa: data[key][0], groups: data[key][1] };
   };
   const bases = baseForms(word);
@@ -68,7 +93,7 @@ export async function koreanMeaning(word) {
     const root = base === bases[0] && Object.hasOwn(IRREGULAR, base) && await entry(IRREGULAR[base]);
     if (root) others.unshift(`${root.key}의 변화형: ${line(root.groups[0])}`);
     return { lemma: found.key, pos: '', ipa: found.ipa && `/${found.ipa}/`, meaning: line(found.groups[0]),
-      others: others.join('\n'), source: '위키낱말사전' };
+      others: others.join('\n'), source: found.own ? '' : '위키낱말사전' };
   }
   return null;
 }

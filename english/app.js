@@ -651,6 +651,7 @@ function readSelection() {
 
 const phrases = new Map();
 let phraseRun = 0;
+let phraseScroll = 0;
 function hidePhrase() {
   phraseRun++;
   $('phrase').hidden = true;
@@ -664,6 +665,7 @@ async function showPhrase({ i, start, end }, at) {
   if (!chosen.length || chosen.length === all.length) return;
   const phrase = text.slice(chosen[0][0], chosen.at(-1)[1]).replace(/\s+/g, ' ');
   hideTip();
+  phraseScroll = scrollY;
   const run = phraseRun;
   const draw = (...children) => {
     if (run !== phraseRun) return;
@@ -794,7 +796,7 @@ addEventListener('resize', () => {
 addEventListener('pagehide', () => note('페이지 닫힘'));
 $('copyLog').addEventListener('click', async () => {
   note('복사');
-  const text = `버전 9\n${navigator.userAgent}\n틀 안: ${window !== window.top}\n${setting('log')}`;
+  const text = `버전 10\n${navigator.userAgent}\n틀 안: ${window !== window.top}\n${setting('log')}`;
   try {
     await navigator.clipboard.writeText(text);
     $('settingsStatus').textContent = '복사했습니다. 채팅에 붙여 넣어 주세요.';
@@ -804,7 +806,8 @@ $('copyLog').addEventListener('click', async () => {
 let scrollTimer = 0;
 addEventListener('scroll', () => {
   hideTip();
-  hidePhrase();
+  // 트랙패드로 드래그할 때 생기는 작은 흔들림에는 구 상자를 닫지 않습니다.
+  if (Math.abs(scrollY - phraseScroll) > 120) hidePhrase();
   showProgress();
   rememberPlace();
   clearTimeout(scrollTimer);

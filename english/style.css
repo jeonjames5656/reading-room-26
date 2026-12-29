@@ -67,6 +67,10 @@ textarea,dialog input{width:100%;margin-top:.3rem;padding:.7rem;border:1px solid
 #tip b{font:700 1.12rem Georgia,serif}#tip p{margin:.15rem 0;white-space:pre-line}
 #phrase{position:fixed;z-index:9;width:max-content;max-width:min(24rem,calc(100vw - 1rem));max-height:50vh;overflow:auto;padding:.8rem 1rem;border-radius:.7rem;border-left:4px solid var(--warnline);background:var(--card);box-shadow:0 10px 32px #0004;line-height:1.5}
 #phrase b{font:700 1.05rem Georgia,serif}#phrase p{margin:.2rem 0;white-space:pre-line}#phrase .ko{font-size:1.1rem;font-weight:600}#phrase .muted{font-size:.93rem}
+.keep{display:block;margin-top:.5rem;padding:.25rem .7rem;font-size:.88rem;border-color:var(--accent);color:var(--accent)}.keep:disabled{opacity:1;border-color:transparent;padding-left:0;background:none}
+#tip:not(.touch) .keep{display:block;margin-top:.25rem;padding:0;border:0;background:none}#tip.touch{pointer-events:auto}
+.vocabTop,.entryHead{display:flex;gap:.6rem;align-items:center;justify-content:space-between}.vocabTop button{flex:none}
+.entry{margin-top:.8rem;padding-top:.8rem;border-top:1px solid var(--line)}.entry b{font:700 1.12rem Georgia,serif}.entry p{white-space:pre-line}.entryHead button{flex:none;padding:.15rem .6rem;font-size:.82rem}.entry.gone>:not(.entryHead),.entry.gone .entryHead>span{opacity:.4}
 dialog{width:min(34rem,calc(100vw - 2rem));padding:1.6rem;border:0;border-radius:1rem;background:var(--card);color:inherit;box-shadow:0 20px 60px #0006}
 dialog label{display:block;margin:.8rem 0 0}dialog::backdrop{background:#0b1a1599}
 

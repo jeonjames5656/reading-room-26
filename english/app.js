@@ -251,6 +251,88 @@ async function englishMeaning(word) {
   };
 }
 
+/* 단어장: 저장한 단어와 구는 이 브라우저에만 둡니다. 단어마다 따로 저장해 여러 탭에서 써도 덮어쓰지 않습니다. */
+let vocab = new Map();
+async function loadVocab() {
+  const list = await store('readonly', s => s.getAll(IDBKeyRange.bound('v:', 'v:\uffff')));
+  if (list) vocab = new Map(list.map(item => [item.id, item]));
+  $('tabVocab').textContent = vocab.size ? `단어장 ${vocab.size}` : '단어장';
+}
+async function addVocab(item) {
+  navigator.storage?.persist?.().catch(() => {});
+  const saved = await keep(item.id, item) !== undefined;
+  await loadVocab();
+  if (!$('vocab').hidden) drawVocab();
+  return saved;
+}
+function keepButton(word, found, index) {
+  const text = (found.lemma || word).trim();
+  const item = { id: 'v:' + norm(text), word: text, pos: found.pos ?? found.kind ?? '', meaning: found.meaning, sentence: sentences[index].text, book: current.name };
+  const button = el('button', 'keep');
+  button.type = 'button';
+  const draw = () => {
+    button.disabled = vocab.has(item.id);
+    button.textContent = button.disabled ? '✓ 단어장에 있음' : '단어장에 저장 (S 키)';
+  };
+  button.onclick = async () => {
+    if (await addVocab({ ...item, at: Date.now() })) draw();
+    else button.textContent = '이 브라우저에 저장하지 못했습니다.';
+  };
+  draw();
+  return button;
+}
+// 뜻 상자가 떠 있을 때 S 키로 저장합니다. 한글 입력 상태에서도 되도록 자판 위치로 확인합니다.
+document.addEventListener('keydown', event => {
+  if (event.code !== 'KeyS' || event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
+  if ($('reader').hidden || document.querySelector('dialog[open]') || event.target.closest?.('input,textarea')) return;
+  const box = [$('phrase'), $('tip')].find(node => !node.hidden);
+  box?.querySelector('.keep')?.click();
+});
+function drawVocab() {
+  const list = [...vocab.values()].sort((a, b) => b.at - a.at);
+  if (!list.length) {
+    $('vocab').replaceChildren(el('p', 'muted', '아직 저장한 단어가 없습니다. 단어에 마우스를 올린 채 S 키를 누르거나, 단어를 더블클릭한 뒤 "단어장에 저장"을 누르세요.'));
+    return;
+  }
+  const file = el('button', '', '파일로 저장');
+  file.type = 'button';
+  file.onclick = () => saveVocabFile(list);
+  const top = el('div', 'vocabTop');
+  top.append(el('small', '', '이 브라우저에만 저장됩니다. 가끔 파일로 저장해 두세요.'), file);
+  $('vocab').replaceChildren(top, ...list.map(item => {
+    const card = el('div', 'entry');
+    const remove = el('button', '', '삭제');
+    remove.type = 'button';
+    remove.onclick = async () => {
+      const gone = vocab.has(item.id);
+      if (gone) await store('readwrite', s => s.delete(item.id)); else await keep(item.id, item);
+      await loadVocab();
+      // 잘못 눌러도 되돌릴 수 있게, 단어장을 다시 열기 전까지는 자리에 남겨 둡니다.
+      const left = vocab.has(item.id);
+      card.classList.toggle('gone', !left);
+      remove.textContent = left ? '삭제' : '되돌리기';
+    };
+    const head = el('div', 'entryHead');
+    const name = el('span');
+    name.append(el('b', '', item.word), el('small', '', item.pos ? ' ' + item.pos : ''));
+    head.append(name, remove);
+    card.append(head, el('p', '', item.meaning), el('p', 'src', item.sentence), el('small', '', item.book));
+    return card;
+  }));
+}
+function saveVocabFile(list) {
+  // 엑셀이 책 속 글을 수식으로 읽지 않게 앞에 작은따옴표를 붙입니다.
+  const cell = value => '"' + String(value ?? '').replace(/^(?=[=+\-@])/, "'").replace(/"/g, '""') + '"';
+  const rows = [['단어', '품사', '뜻', '문장', '글', '저장한 날'], ...list.filter(item => vocab.has(item.id))
+    .map(item => [item.word, item.pos, item.meaning, item.sentence, item.book, new Date(item.at).toLocaleDateString('sv-SE')])];
+  const link = el('a');
+  link.href = URL.createObjectURL(new Blob(['\ufeff' + rows.map(row => row.map(cell).join(',')).join('\r\n')], { type: 'text/csv' }));
+  link.download = `vocabulary-${new Date().toLocaleDateString('sv-SE')}.csv`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+}
+loadVocab();
+
 /* 화면 그리기 */
 let current = null;
 function render(doc) {
@@ -345,6 +427,7 @@ function showTip(node, delay) {
           el('small', '', ' ' + [found.pos, found.ipa].filter(Boolean).join(' ')), el('p', '', found.meaning)];
         if (found.others) lines.push(el('p', 'muted', found.others));
         if (found.source) lines.push(el('small', '', found.source));
+        lines.push(keepButton(word, found, index));
         draw(...lines);
       };
       fill(await lookup(word, index));
@@ -560,13 +643,19 @@ let parts = [];
 let partNow = 0;
 let overviewRun = 0;
 function showTab(name) {
-  for (const [id, tab] of [['overview', 'tabOverview'], ['detail', 'tabDetail']]) {
+  for (const [id, tab] of [['overview', 'tabOverview'], ['detail', 'tabDetail'], ['vocab', 'tabVocab']]) {
     $(id).hidden = id !== name;
     $(tab).setAttribute('aria-pressed', String(id === name));
   }
 }
 $('tabOverview').addEventListener('click', () => { showTab('overview'); $('panel').scrollTop = 0; });
 $('tabDetail').addEventListener('click', () => showTab('detail'));
+$('tabVocab').addEventListener('click', async () => {
+  await loadVocab();
+  drawVocab();
+  showTab('vocab');
+  $('panel').scrollTop = 0;
+});
 
 function startOverview(nodes) {
   parts = [];
@@ -688,6 +777,8 @@ article.addEventListener('pointermove', event => {
   const word = wordAt(event);
   if (word) showTip(word, 180); else hideTip();
 });
+// 손가락으로 누르면 뜻 상자의 저장 버튼도 누를 수 있게 합니다.
+addEventListener('pointerdown', event => $('tip').classList.toggle('touch', event.pointerType === 'touch'), true);
 article.addEventListener('pointerleave', event => { if (event.pointerType !== 'touch') hideTip(); });
 article.addEventListener('pointerdown', event => { if (event.pointerType !== 'touch') hideTip(); });
 article.addEventListener('click', event => {
@@ -781,13 +872,14 @@ async function showPhrase(picked, at) {
     const nodes = [el('p', 'ko', found.meaning)];
     if (found.kind) nodes.unshift(el('small', '', ' ' + found.kind));
     if (found.note) nodes.push(el('p', 'muted', found.note));
+    nodes.push(keepButton(phrase, found, i));
     draw(...nodes);
   };
   draw(el('p', 'muted', '뜻을 찾는 중…'));
   if (chosen.length === 1) {
     try {
       const word = await lookup(phrase, i);
-      full({ meaning: word.meaning, kind: [word.lemma && norm(word.lemma) !== norm(phrase) ? '→ ' + word.lemma : '', word.pos, word.ipa].filter(Boolean).join(' '), note: word.others });
+      full({ lemma: word.lemma, pos: word.pos || '', meaning: word.meaning, kind: [word.lemma && norm(word.lemma) !== norm(phrase) ? '→ ' + word.lemma : '', word.pos, word.ipa].filter(Boolean).join(' '), note: word.others });
     } catch (error) { draw(el('p', 'muted', error.message === 'not_found' ? '사전에서 찾지 못했습니다.' : messageOf(error))); }
     return;
   }
@@ -821,7 +913,7 @@ async function showPhrase(picked, at) {
     await fast;
     answered = true;
     const why = error.message === 'invalid_request' ? '새 Reader.gs로 바꾸면 AI 설명도 나옵니다.' : messageOf(error);
-    if (quick) draw(el('p', 'ko', quick), el('small', '', why)); else draw(el('p', 'muted', why));
+    if (quick) draw(el('p', 'ko', quick), el('small', '', why), keepButton(phrase, { meaning: quick }, i)); else draw(el('p', 'muted', why));
   }
 }
 document.addEventListener('pointerdown', event => { if (!$('phrase').contains(event.target)) hidePhrase(); });
@@ -901,7 +993,7 @@ addEventListener('resize', () => {
 addEventListener('pagehide', () => note('페이지 닫힘'));
 $('copyLog').addEventListener('click', async () => {
   note('복사');
-  const text = `버전 13\n${navigator.userAgent}\n틀 안: ${window !== window.top}\n${setting('log')}`;
+  const text = `버전 14\n${navigator.userAgent}\n틀 안: ${window !== window.top}\n${setting('log')}`;
   try {
     await navigator.clipboard.writeText(text);
     $('settingsStatus').textContent = '복사했습니다. 채팅에 붙여 넣어 주세요.';

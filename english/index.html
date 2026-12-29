@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
 <title>영어책 독서 도우미</title>
-<link rel="stylesheet" href="./style.css?v=13">
+<link rel="stylesheet" href="./style.css?v=14">
 </head>
 <body>
 <header>
@@ -39,9 +39,10 @@
 <main id="reader" hidden>
   <article id="text" lang="en"></article>
   <aside id="panel">
-    <div class="tabs"><button id="tabOverview" type="button" aria-pressed="true">글 개요</button><button id="tabDetail" type="button" aria-pressed="false">번역·구문</button></div>
+    <div class="tabs"><button id="tabOverview" type="button" aria-pressed="true">글 개요</button><button id="tabDetail" type="button" aria-pressed="false">번역·구문</button><button id="tabVocab" type="button" aria-pressed="false">단어장</button></div>
     <div id="overview" aria-live="polite"></div>
     <div id="detail" aria-live="polite" hidden></div>
+    <div id="vocab" hidden></div>
   </aside>
 </main>
 
@@ -66,10 +67,10 @@
     <label>웹 앱 URL <input id="apiUrl" type="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off"></label>
     <label>접속 비밀번호 <input id="apiPassword" type="password" autocomplete="off"></label>
     <p id="settingsStatus" role="status"></p>
-    <p><button id="copyLog" type="button">문제 정보 복사</button> <small>화면이 이상할 때 누르세요. 책 내용, 주소, 비밀번호는 들어가지 않습니다. (버전 13)</small></p>
+    <p><button id="copyLog" type="button">문제 정보 복사</button> <small>화면이 이상할 때 누르세요. 책 내용, 주소, 비밀번호는 들어가지 않습니다. (버전 14)</small></p>
     <div class="row"><button id="save" class="primary" type="button">저장하고 확인</button><button value="close">닫기</button></div>
   </form>
 </dialog>
-<script type="module" src="./app.js?v=13"></script>
+<script type="module" src="./app.js?v=14"></script>
 </body>
 </html>

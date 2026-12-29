@@ -19,7 +19,6 @@ h1{flex:1 1 12rem;min-width:0;margin:0;font-size:1.05rem;line-height:1.35}
 #docName:empty{display:none}
 header button{padding:.35rem .8rem;border-color:#ffffff40;background:transparent;font-size:.92rem}
 header button:hover:not(:disabled){border-color:#ffffff90;background:#ffffff1c}
-.follow{font-size:.9rem}.follow input{accent-color:var(--warnline)}
 #progress{position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--warnline);transform:scaleX(0);transform-origin:left}
 
 #start{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:3.5rem;align-items:center;max-width:70rem;min-height:calc(100vh - 4rem);margin:0 auto;padding:2.5rem 1.5rem}
@@ -74,7 +73,7 @@ dialog label{display:block;margin:.8rem 0 0}dialog::backdrop{background:#0b1a159
 @media(prefers-color-scheme:dark){.chunk.subj{--c:#82b4f5}.chunk.verb{--c:#f29488}.chunk.obj{--c:#83c9a4}.chunk.comp{--c:#c5a0ee}.chunk.clause{--c:#e2b565}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 @media(max-width:820px){
-  header{gap:.35rem;padding:.55rem .8rem}header button{padding:.3rem .45rem;font-size:.8rem}.follow{margin-right:auto;font-size:.8rem}h1{flex-basis:100%}
+  header{gap:.35rem;padding:.55rem .8rem}header button{padding:.3rem .45rem;font-size:.8rem}h1{flex-basis:100%}
   #start{display:block;min-height:0;padding:1.8rem 1rem}.intro{margin-bottom:1.8rem}.card{padding:1.2rem}
   #reader{display:block;padding:0 0 50vh}
   #text{border-radius:0;padding:1.4rem 1.1rem;box-shadow:none}

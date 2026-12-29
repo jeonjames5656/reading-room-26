@@ -6,12 +6,11 @@
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
 <title>영어책 독서 도우미</title>
-<link rel="stylesheet" href="./style.css?v=11">
+<link rel="stylesheet" href="./style.css?v=12">
 </head>
 <body>
 <header>
   <h1>영어책 독서 도우미<span id="docName"></span></h1>
-  <label class="follow" hidden data-reading><input type="checkbox" id="follow"> 스크롤 따라 번역</label>
   <button id="openAppend" type="button" hidden data-reading>이어 붙이기</button>
   <button id="openNew" type="button" hidden data-reading>새 글 열기</button>
   <button id="openSettings" type="button">연결 설정</button>
@@ -67,10 +66,10 @@
     <label>웹 앱 URL <input id="apiUrl" type="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off"></label>
     <label>접속 비밀번호 <input id="apiPassword" type="password" autocomplete="off"></label>
     <p id="settingsStatus" role="status"></p>
-    <p><button id="copyLog" type="button">문제 정보 복사</button> <small>화면이 이상할 때 누르세요. 책 내용, 주소, 비밀번호는 들어가지 않습니다. (버전 11)</small></p>
+    <p><button id="copyLog" type="button">문제 정보 복사</button> <small>화면이 이상할 때 누르세요. 책 내용, 주소, 비밀번호는 들어가지 않습니다. (버전 12)</small></p>
     <div class="row"><button id="save" class="primary" type="button">저장하고 확인</button><button value="close">닫기</button></div>
   </form>
 </dialog>
-<script type="module" src="./app.js?v=11"></script>
+<script type="module" src="./app.js?v=12"></script>
 </body>
 </html>

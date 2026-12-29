@@ -249,7 +249,7 @@ function render(doc) {
   }
   $('text').replaceChildren(fragment);
   showReader(true);
-  $('detail').replaceChildren(el('p', 'muted', '단어에 마우스를 올리면 뜻이, 문장을 누르거나 드래그하면 번역과 구문이 나옵니다. 문장 일부만 드래그하면 그 구의 뜻도 함께 나옵니다.'));
+  $('detail').replaceChildren(el('p', 'muted', '단어에 마우스를 올리면 뜻이, 문장을 클릭하면 번역과 구문이, 일부를 드래그하면 그 구의 뜻이 나옵니다.'));
   startOverview(nodes);
   document.title = `${doc.name} | 영어책 독서 도우미`;
 }
@@ -409,7 +409,6 @@ function goTo(index) {
   hideTip();
   hidePhrase();
   getSelection().removeAllRanges();
-  jumpedAt = Date.now();
   // 휴대폰에서는 아래쪽 패널에 가리지 않게 화면 위쪽에 둡니다.
   const box = sentences[index].node.getBoundingClientRect();
   if (box.top < 90 || box.bottom > innerHeight * (innerWidth <= 820 ? 0.5 : 0.85)) {
@@ -516,7 +515,6 @@ const PART_SIZE = 24000;
 let parts = [];
 let partNow = 0;
 let overviewRun = 0;
-let jumpedAt = 0;
 function showTab(name) {
   for (const [id, tab] of [['overview', 'tabOverview'], ['detail', 'tabDetail']]) {
     $(id).hidden = id !== name;
@@ -621,7 +619,6 @@ function drawOverview(part, result) {
       button.append(el('span', '', item.gist));
       button.onclick = () => {
         const target = part[Math.max(0, Math.min(item.start, part.length - 1))].node;
-        jumpedAt = Date.now();
         target.scrollIntoView();
         requestAnimationFrame(() => target.scrollIntoView());
       };
@@ -657,7 +654,7 @@ article.addEventListener('click', event => {
   showSentences([Number(sentence.dataset.i)]);
   if (word) showTip(word, 0);
 });
-/* 드래그: 옆 칸에는 문장 전체를, 문장 일부만 골랐으면 그 자리 옆에 구의 뜻도 보여 줍니다. */
+/* 드래그: 고른 자리 옆 상자에 뜻만 보여 줍니다. 옆 칸의 문장은 클릭할 때만 바뀝니다. */
 let selectTimer = 0;
 let dragging = false;
 article.addEventListener('pointerdown', event => {
@@ -700,8 +697,7 @@ function readSelection() {
   lastSelection = id;
   const rects = [...range.getClientRects()].filter(r => r.width > 0);
   const box = rects.length ? { left: rects.at(-1).left, top: Math.min(...rects.map(r => r.top)), bottom: Math.max(...rects.map(r => r.bottom)) } : range.getBoundingClientRect();
-  showSentences(picked.slice(0, 8).map(p => p.i));
-  if (picked.length === 1) showPhrase(picked[0], box);
+  showPhrase(picked, box);
 }
 
 const phrases = new Map();
@@ -711,14 +707,18 @@ function hidePhrase() {
   phraseRun++;
   $('phrase').hidden = true;
 }
-async function showPhrase({ i, start, end }, at) {
+async function showPhrase(picked, at) {
   hidePhrase();
+  const { i, start, end } = picked[0];
   const text = sentences[i].node.textContent;
   // 단어 중간에서 끊어 골라도 단어 전체로 넓혀서 찾습니다.
   const all = [...text.matchAll(WORD)].map(m => [m.index, m.index + m[0].length]);
   const chosen = all.filter(([a, b]) => b > start && a < end);
-  if (!chosen.length || chosen.length === all.length) return;
-  const phrase = text.slice(chosen[0][0], chosen.at(-1)[1]).replace(/\s+/g, ' ');
+  if (!chosen.length) return;
+  // 문장 전체나 여러 문장을 고르면 구 설명 대신 번역만 보여 줍니다.
+  const whole = picked.length > 1 || (chosen.length === all.length && all.length > 1);
+  const phrase = whole ? picked.map(p => sentences[p.i].node.textContent.slice(p.start, p.end).trim()).join(' ')
+    : text.slice(chosen[0][0], chosen.at(-1)[1]).replace(/\s+/g, ' ');
   hideTip();
   phraseScroll = scrollY;
   const run = phraseRun;
@@ -748,6 +748,14 @@ async function showPhrase({ i, start, end }, at) {
     return;
   }
   if (!connected()) { draw(el('p', 'muted', '연결 설정을 마치면 고른 구의 뜻이 나옵니다.')); return; }
+  if (whole) {
+    const list = picked.slice(0, 8).map(p => sentences[p.i].node.textContent.slice(p.start, p.end).trim());
+    try {
+      const { translations } = await api({ action: 'translate', sentences: list }, 20000);
+      draw(el('p', 'ko', translations.join(' ')), el('small', '', '빠른 번역 · 문장을 클릭하면 자세한 설명이 나옵니다.' + (picked.length > 8 ? ' (앞의 8문장까지)' : '')));
+    } catch (error) { draw(el('p', 'muted', messageOf(error))); }
+    return;
+  }
   const key = 'p:' + phrase + '|' + sentences[i].text;
   const saved = phrases.get(key) || await load(key);
   if (saved) { full(saved); return; }
@@ -806,7 +814,6 @@ new ResizeObserver(() => {
   const first = !textWidth;
   textWidth = width;
   if (!first && place?.node.isConnected && scrollY > 0) {
-    jumpedAt = Date.now();
     scrollBy({ top: place.node.getBoundingClientRect().top - place.top, behavior: 'instant' });
   }
   showProgress();
@@ -842,7 +849,6 @@ addEventListener('resize', () => {
       article.style.display = '';
       void article.offsetHeight;
       scrollTo({ top: y, behavior: 'instant' });
-      jumpedAt = Date.now();
       paintRed();
     }
     note('창 바뀜');
@@ -851,35 +857,20 @@ addEventListener('resize', () => {
 addEventListener('pagehide', () => note('페이지 닫힘'));
 $('copyLog').addEventListener('click', async () => {
   note('복사');
-  const text = `버전 11\n${navigator.userAgent}\n틀 안: ${window !== window.top}\n${setting('log')}`;
+  const text = `버전 12\n${navigator.userAgent}\n틀 안: ${window !== window.top}\n${setting('log')}`;
   try {
     await navigator.clipboard.writeText(text);
     $('settingsStatus').textContent = '복사했습니다. 채팅에 붙여 넣어 주세요.';
   } catch { $('settingsStatus').textContent = text; }
 });
 
-let scrollTimer = 0;
 addEventListener('scroll', () => {
   hideTip();
   // 트랙패드로 드래그할 때 생기는 작은 흔들림에는 구 상자를 닫지 않습니다.
   if (Math.abs(scrollY - phraseScroll) > 120) hidePhrase();
   showProgress();
   rememberPlace();
-  clearTimeout(scrollTimer);
-  if (!$('follow').checked || $('reader').hidden) return;
-  scrollTimer = setTimeout(() => {
-    if (!getSelection().isCollapsed || Date.now() - jumpedAt < 1500) return;
-    // 화면 위쪽 1/3 지점에 온 문장을 고릅니다.
-    const line = innerHeight / 3;
-    const box = article.getBoundingClientRect();
-    for (const dy of [0, 20, 40, 60]) {
-      const hit = document.elementFromPoint(box.left + box.width * 0.3, line + dy)?.closest('.s');
-      if (hit) { showSentences([Number(hit.dataset.i)]); return; }
-    }
-  }, 600);
 }, { passive: true });
-$('follow').checked = setting('follow') === '1';
-$('follow').addEventListener('change', () => setting('follow', $('follow').checked ? '1' : '0'));
 
 /* 글 열기 */
 const say = text => { $('status').textContent = text; };
@@ -967,7 +958,6 @@ $('appendSave').addEventListener('click', async () => {
   shown = '';
   setting('position', String(first));
   render(doc);
-  jumpedAt = Date.now();
   if (sentences[first]) {
     sentences[first].node.scrollIntoView({ block: 'center' });
     showSentences([first]);
@@ -983,7 +973,6 @@ async function offerResume() {
   $('resume').onclick = () => {
     shown = '';
     render(doc);
-    jumpedAt = Date.now(); // 이어 읽을 때 개요가 바로 번역으로 바뀌지 않게 합니다.
     const last = sentences[Number(setting('position'))];
     if (last) { last.node.scrollIntoView({ block: 'center' }); last.node.classList.add('on'); }
   };
@@ -1009,7 +998,7 @@ async function restore() {
   if (list.length) showSentences(list);
   const [index, offset] = top.split(',').map(Number);
   if (top && sentences[index]) {
-    const move = () => { jumpedAt = Date.now(); scrollBy({ top: sentences[index].node.getBoundingClientRect().top - offset, behavior: 'instant' }); };
+    const move = () => { scrollBy({ top: sentences[index].node.getBoundingClientRect().top - offset, behavior: 'instant' }); };
     move();
     requestAnimationFrame(move);
   }

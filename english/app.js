@@ -17,8 +17,8 @@ const ERRORS = {
 };
 const NOTICES = {
   no_key: 'AI 키가 없어 구글 번역으로 보여 드립니다. 구문은 자동 추정입니다.',
-  quota: 'AI 사용 한도를 넘어 구글 번역으로 보여 드립니다. 구문은 자동 추정입니다.',
-  ai_error: 'AI가 응답하지 않아 구글 번역으로 보여 드립니다. 구문은 자동 추정입니다.',
+  quota: 'AI 무료 사용 한도에 걸려 구글 번역으로 보여 드립니다. 1분쯤 뒤에 다시 물어보세요. 계속 이러면 오늘 한도를 다 쓴 것일 수 있습니다.',
+  ai_error: 'AI가 바빠서 응답하지 않아 구글 번역으로 보여 드립니다. 구문은 자동 추정입니다.',
 };
 
 const el = (tag, className, text) => {
@@ -82,15 +82,33 @@ let version = 0;
 const analyses = new Map();
 const pending = new Map();
 
+// AI가 바쁘거나 한도에 걸려 번역기로 대신한 결과는 기억하지 않고, 다음에 다시 묻습니다.
+const failed = item => item?.mode !== 'ai' && item?.notice !== 'no_key';
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+
 async function analyze(index) {
   const text = sentences[index].text;
   if (analyses.has(text)) return analyses.get(text);
-  if (pending.has(text)) return pending.get(text);
-  const job = load(savedKey(text)).then(saved => {
-    if (!saved) return requestAnalysis([index])[0];
-    analyses.set(text, saved);
-    return saved;
-  }).finally(() => pending.delete(text));
+  if (pending.has(text)) {
+    const ready = await pending.get(text).catch(() => null);
+    if (ready && !failed(ready)) return ready;
+    if (pending.has(text)) return pending.get(text);
+  }
+  const job = (async () => {
+    const saved = await load(savedKey(text));
+    if (saved) { analyses.set(text, saved); return saved; }
+    const mine = version;
+    const first = await requestAnalysis([index])[0].catch(error => ({ error }));
+    // 한도 초과는 바로 다시 물으면 더 막히므로, 잠깐 바쁜 경우만 한 번 더 묻습니다.
+    const retry = first.error ? !ERRORS[first.error.message] : failed(first) && first.notice !== 'quota';
+    if (retry && mine === version) {
+      await wait(2500);
+      const second = await requestAnalysis([index])[0].catch(error => ({ error }));
+      if (!second.error && (first.error || !failed(second))) return second;
+    }
+    if (first.error) throw first.error;
+    return first;
+  })().finally(() => pending.delete(text));
   pending.set(text, job);
   return job;
 }
@@ -99,9 +117,10 @@ async function analyze(index) {
 const savedKey = text => (Number(setting('server')) >= 5 ? 'a3:' : 'a2:') + text;
 
 /* 문장 뼈대 검사: 빠진 말이나 지나치게 짧은 뜻이 있으면 그 칸만 다시 풉니다. */
+let quotaUntil = 0; // 한도에 걸리면 1분 동안 미리 준비하기를 쉽니다.
 const repairs = new Map();
 function repair(text, item) {
-  if (item.mode !== 'ai' || item.checked || !item.chunks?.length || !connected()) return null;
+  if (item.mode !== 'ai' || item.checked || !Array.isArray(item.chunks) || !connected()) return null;
   if (repairs.has(text)) return repairs.get(text);
   const list = item.chunks.map(chunk => ({ ...chunk, bad: needsWork(chunk) }));
   missingParts(text, item.chunks).reverse().forEach(({ text: part, at }) => {
@@ -109,7 +128,9 @@ function repair(text, item) {
   });
   const bad = list.filter(chunk => chunk.bad).slice(0, 8);
   if (!bad.length) { item.checked = true; return null; }
-  item.chunks = list;
+  // AI가 뼈대를 아예 보내지 않았으면 문장 전체의 뼈대를 다시 요청합니다.
+  const empty = !item.chunks.length;
+  if (empty) item.making = true; else item.chunks = list;
   const mine = version;
   const job = (async () => {
     const parts = bad.map(chunk => chunk.text);
@@ -121,6 +142,10 @@ function repair(text, item) {
       const pieces = result.parts?.[i]?.chunks;
       if (piecesOk(chunk.text, pieces)) fixed.set(chunk, pieces);
     });
+    if (empty && !fixed.size) {
+      if (mine === version) analyses.delete(text);
+      return { ...item, making: false };
+    }
     // AI가 또 빠뜨렸거나 예전 서버이면 그 칸 전체를 구글 번역으로 채웁니다.
     const rest = bad.filter(chunk => !fixed.has(chunk));
     if (rest.length) {
@@ -131,7 +156,7 @@ function repair(text, item) {
       });
     }
     const chunks = list.flatMap(chunk => fixed.get(chunk) || [{ ...chunk, bad: false }]);
-    const done = { ...item, chunks, checked: !chunks.some(chunk => chunk.doubt) };
+    const done = { ...item, making: false, chunks, checked: !chunks.some(chunk => chunk.doubt) };
     if (mine === version) analyses.set(text, done);
     if (done.checked) keep(savedKey(text), done);
     return done;
@@ -145,15 +170,16 @@ function requestAnalysis(indexes) {
   const texts = indexes.map(i => sentences[i].text);
   const context = sentences.slice(Math.max(0, indexes[0] - 2), indexes[0]).map(s => s.text).join(' ');
   const started = Date.now();
-  const request = api({ action: 'analyze', sentences: texts, context }).then(result => {
+  const request = api({ action: 'analyze', sentences: texts, context }, 45000).then(result => {
     logTime(`분석 ${texts.length}문장`, started, result);
     return result;
   });
   return texts.map((text, i) => request.then(result => {
     const item = { ...result.sentences[i], mode: result.mode, notice: result.notice };
     if (result.mode === 'ai') setting('server', String(result.version || 4));
-    if (mine === version) analyses.set(text, item);
-    if (result.mode === 'ai') keep(savedKey(text), item);
+    if (item.notice === 'quota') quotaUntil = Date.now() + 60000;
+    if (mine === version && !failed(item)) analyses.set(text, item);
+    if (result.mode === 'ai' && chunksOf(item).length) keep(savedKey(text), item);
     repair(text, item);
     return item;
   }));
@@ -161,7 +187,7 @@ function requestAnalysis(indexes) {
 
 // 다음 문장이 아직 준비되지 않았으면 뒤 문장 3개를 한 번에 받아 둡니다.
 async function prepareNext(index) {
-  if (!connected()) return;
+  if (!connected() || Date.now() < quotaUntil) return;
   const mine = version;
   const batch = [];
   let size = 0;
@@ -418,10 +444,12 @@ function goTo(index) {
 }
 
 let shown = '';
+let shownIds = [];
 async function showSentences(indexes) {
   const id = indexes.join(',');
   if (id === shown) { showTab('detail'); return; }
   shown = id;
+  shownIds = indexes;
   setting('picked', id);
   redPhrases.clear();
   showTab('detail');
@@ -443,7 +471,6 @@ async function showSentences(indexes) {
       if (shown === id && !done.has(n)) drawItem(items[n], sentences[indexes[n]].text, { translation, waiting: true });
     });
   }).catch(() => {});
-  prepareNext(indexes.at(-1));
   for (const [n, i] of indexes.entries()) {
     if (shown !== id) return;
     try {
@@ -453,6 +480,8 @@ async function showSentences(indexes) {
       const fixing = repair(text, result);
       if (shown === id) drawItem(items[n], text, result);
       fixing?.then(better => { if (shown === id) drawItem(items[n], text, better); });
+      // 요청이 한꺼번에 몰리지 않게, 지금 문장이 끝난 뒤에 다음 문장을 준비합니다.
+      if (n === indexes.length - 1 && !failed(result)) Promise.resolve(fixing).then(() => { if (shown === id) prepareNext(i); });
     } catch (error) {
       await fast;
       if (shown !== id) return;
@@ -479,7 +508,7 @@ function drawItem(box, text, result) {
   if (!result) nodes.push(el('p', 'muted', '번역하는 중…'));
   else if (result.error) nodes.push(el('p', 'muted', result.error));
   else nodes.push(el('p', 'ko', result.translation));
-  if (result?.waiting) nodes.push(el('small', '', '빠른 번역입니다. AI가 문장 뼈대와 구문을 살펴보는 중…'));
+  if (result?.waiting) nodes.push(el('small', '', '빠른 번역입니다. AI 분석이 오면 바뀝니다.'));
   const chunks = chunksOf(result);
   if (chunks.length) {
     const row = el('div', 'chunks');
@@ -494,6 +523,8 @@ function drawItem(box, text, result) {
       row.append(card);
     }
     nodes.push(el('h3', '', '문장 뼈대'), row);
+  } else if (result && !result.error && connected() && result.notice !== 'no_key') {
+    nodes.push(el('h3', '', '문장 뼈대'), el('p', 'muted', result.waiting || result.making ? 'AI가 만드는 중…' : 'AI에게서 받지 못했습니다. 아래 버튼을 눌러 다시 물어보세요.'));
   }
   const ai = result?.mode === 'ai';
   const points = ai ? result.points : localPoints(text);
@@ -506,7 +537,20 @@ function drawItem(box, text, result) {
     nodes.push(card);
   }
   if (!points.length && result) nodes.push(el('p', 'muted', '특별히 주의할 구문을 찾지 못했습니다.'));
-  if (result?.notice) nodes.push(el('small', '', NOTICES[result.notice] || ''));
+  if (result?.notice) nodes.push(el('p', 'muted', NOTICES[result.notice] || ''));
+  if (connected() && (result?.error || (result?.notice && result.notice !== 'no_key') || (result?.mode === 'ai' && !chunks.length && !result.making))) {
+    const again = el('button', '', 'AI에게 다시 묻기');
+    again.type = 'button';
+    again.onclick = () => {
+      const now = $('detail').scrollTop;
+      const ids = shownIds;
+      analyses.delete(text);
+      shown = '';
+      showSentences(ids);
+      $('detail').scrollTop = now;
+    };
+    nodes.push(again);
+  }
   box.replaceChildren(...nodes);
 }
 
@@ -857,7 +901,7 @@ addEventListener('resize', () => {
 addEventListener('pagehide', () => note('페이지 닫힘'));
 $('copyLog').addEventListener('click', async () => {
   note('복사');
-  const text = `버전 12\n${navigator.userAgent}\n틀 안: ${window !== window.top}\n${setting('log')}`;
+  const text = `버전 13\n${navigator.userAgent}\n틀 안: ${window !== window.top}\n${setting('log')}`;
   try {
     await navigator.clipboard.writeText(text);
     $('settingsStatus').textContent = '복사했습니다. 채팅에 붙여 넣어 주세요.';

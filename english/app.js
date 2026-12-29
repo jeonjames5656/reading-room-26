@@ -1,6 +1,7 @@
 import { splitSentences, paragraphsFromText, paragraphsFromPdf } from './text.js';
 import { localPoints } from './syntax.js';
 import { koreanMeaning } from './dict.js';
+import { missingParts, needsWork, piecesOk } from './check.js';
 
 const $ = id => document.getElementById(id);
 const PREFIX = 'english-reader:';
@@ -59,7 +60,7 @@ const setting = (key, value) => {
 
 /* API */
 const connected = () => Boolean(setting('url') && setting('password'));
-const SERVER_VERSION = 4;
+const SERVER_VERSION = 5;
 async function api(payload, timeout = 60000) {
   if (!connected()) throw new Error('not_connected');
   const response = await fetch(setting('url'), {
@@ -85,12 +86,57 @@ async function analyze(index) {
   const text = sentences[index].text;
   if (analyses.has(text)) return analyses.get(text);
   if (pending.has(text)) return pending.get(text);
-  const job = load('a2:' + text).then(saved => {
+  const job = load(savedKey(text)).then(saved => {
     if (!saved) return requestAnalysis([index])[0];
     analyses.set(text, saved);
     return saved;
   }).finally(() => pending.delete(text));
   pending.set(text, job);
+  return job;
+}
+
+// 새 서버가 분석한 결과는 따로 저장해, 뜻이 빠졌을 수 있는 예전 결과를 다시 쓰지 않습니다.
+const savedKey = text => (Number(setting('server')) >= 5 ? 'a3:' : 'a2:') + text;
+
+/* 문장 뼈대 검사: 빠진 말이나 지나치게 짧은 뜻이 있으면 그 칸만 다시 풉니다. */
+const repairs = new Map();
+function repair(text, item) {
+  if (item.mode !== 'ai' || item.checked || !item.chunks?.length || !connected()) return null;
+  if (repairs.has(text)) return repairs.get(text);
+  const list = item.chunks.map(chunk => ({ ...chunk, bad: needsWork(chunk) }));
+  missingParts(text, item.chunks).reverse().forEach(({ text: part, at }) => {
+    list.splice(at, 0, { role: '빠진 부분', group: '', text: part, ko: '', bad: true });
+  });
+  const bad = list.filter(chunk => chunk.bad).slice(0, 8);
+  if (!bad.length) { item.checked = true; return null; }
+  item.chunks = list;
+  const mine = version;
+  const job = (async () => {
+    const parts = bad.map(chunk => chunk.text);
+    const started = Date.now();
+    const result = await api({ action: 'chunks', parts, sentence: text }).catch(() => ({ parts: [] }));
+    logTime(`뼈대 보충 ${parts.length}칸`, started, result);
+    const fixed = new Map();
+    bad.forEach((chunk, i) => {
+      const pieces = result.parts?.[i]?.chunks;
+      if (piecesOk(chunk.text, pieces)) fixed.set(chunk, pieces);
+    });
+    // AI가 또 빠뜨렸거나 예전 서버이면 그 칸 전체를 구글 번역으로 채웁니다.
+    const rest = bad.filter(chunk => !fixed.has(chunk));
+    if (rest.length) {
+      const { translations } = await api({ action: 'translate', sentences: rest.map(chunk => chunk.text) }, 20000).catch(() => ({ translations: [] }));
+      rest.forEach((chunk, i) => {
+        const role = chunk.role === '빠진 부분' ? '수식어' : chunk.role;
+        fixed.set(chunk, [translations[i] ? { ...chunk, role, bad: false, ko: translations[i], by: 'google' } : { ...chunk, role, bad: false, doubt: true }]);
+      });
+    }
+    const chunks = list.flatMap(chunk => fixed.get(chunk) || [{ ...chunk, bad: false }]);
+    const done = { ...item, chunks, checked: !chunks.some(chunk => chunk.doubt) };
+    if (mine === version) analyses.set(text, done);
+    if (done.checked) keep(savedKey(text), done);
+    return done;
+  })().finally(() => repairs.delete(text));
+  repairs.set(text, job);
   return job;
 }
 
@@ -105,8 +151,10 @@ function requestAnalysis(indexes) {
   });
   return texts.map((text, i) => request.then(result => {
     const item = { ...result.sentences[i], mode: result.mode, notice: result.notice };
+    if (result.mode === 'ai') setting('server', String(result.version || 4));
     if (mine === version) analyses.set(text, item);
-    if (result.mode === 'ai') keep('a2:' + text, item);
+    if (result.mode === 'ai') keep(savedKey(text), item);
+    repair(text, item);
     return item;
   }));
 }
@@ -120,7 +168,7 @@ async function prepareNext(index) {
   for (let i = index + 1; i < sentences.length && batch.length < BATCH; i++) {
     const text = sentences[i].text;
     if (analyses.has(text) || pending.has(text)) break;
-    const saved = await load('a2:' + text);
+    const saved = await load(savedKey(text));
     if (mine !== version || pending.has(text)) return;
     if (saved) { analyses.set(text, saved); break; }
     if (batch.length && (size += text.length) > 1200) break;
@@ -402,7 +450,10 @@ async function showSentences(indexes) {
     try {
       const result = await analyze(i);
       done.add(n);
-      if (shown === id) drawItem(items[n], sentences[i].text, result);
+      const text = sentences[i].text;
+      const fixing = repair(text, result);
+      if (shown === id) drawItem(items[n], text, result);
+      fixing?.then(better => { if (shown === id) drawItem(items[n], text, better); });
     } catch (error) {
       await fast;
       if (shown !== id) return;
@@ -435,8 +486,12 @@ function drawItem(box, text, result) {
     const row = el('div', 'chunks');
     for (const chunk of chunks) {
       const card = el('div', 'chunk ' + (ROLES[chunk.role] || 'mod'));
-      card.append(el('b', '', chunk.role), el('span', 'en', chunk.text));
-      if (chunk.ko) card.append(el('small', '', chunk.ko));
+      if (chunk.group) card.classList.add('inner');
+      card.append(el('b', '', chunk.group ? `${chunk.role} · ${chunk.group}` : chunk.role), el('span', 'en', chunk.text));
+      if (chunk.bad) card.append(el('small', '', '빠진 뜻을 채우는 중…'));
+      else if (chunk.ko) card.append(el('small', '', chunk.ko));
+      if (chunk.by === 'google') card.append(el('small', 'by', '구글 번역으로 채움'));
+      if (chunk.doubt) card.append(el('small', 'by', '빠진 뜻이 있을 수 있습니다. 위 번역을 함께 보세요.'));
       row.append(card);
     }
     nodes.push(el('h3', '', '문장 뼈대'), row);
@@ -796,7 +851,7 @@ addEventListener('resize', () => {
 addEventListener('pagehide', () => note('페이지 닫힘'));
 $('copyLog').addEventListener('click', async () => {
   note('복사');
-  const text = `버전 10\n${navigator.userAgent}\n틀 안: ${window !== window.top}\n${setting('log')}`;
+  const text = `버전 11\n${navigator.userAgent}\n틀 안: ${window !== window.top}\n${setting('log')}`;
   try {
     await navigator.clipboard.writeText(text);
     $('settingsStatus').textContent = '복사했습니다. 채팅에 붙여 넣어 주세요.';
@@ -989,6 +1044,7 @@ $('save').addEventListener('click', async () => {
   status.textContent = '확인하는 중…';
   try {
     const result = await api({ action: 'ping' });
+    setting('server', String(result.version || 1));
     status.textContent = (result.version || 1) < SERVER_VERSION ? '연결되었지만 Apps Script가 예전 코드입니다. 새 Reader.gs로 바꾸고 새 버전으로 배포해 주세요.' : result.ai ? '연결되었습니다. 번역과 AI 구문 설명을 쓸 수 있습니다.' : '연결되었습니다. AI 키가 없어 번역만 됩니다.';
     if (!$('reader').hidden) showOverview();
   } catch (error) { status.textContent = messageOf(error); }

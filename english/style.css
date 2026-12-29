@@ -56,6 +56,7 @@ textarea,dialog input{width:100%;margin-top:.3rem;padding:.7rem;border:1px solid
 .chunk b{display:block;font-size:.76rem;color:var(--c)}.chunk .en{font-family:Georgia,serif;word-break:normal}.chunk small{display:block}
 .chunk.subj{--c:#2059ab}.chunk.verb{--c:#b83224}.chunk.obj{--c:#1f7049}.chunk.comp{--c:#7a45b5}.chunk.clause{--c:#8a580a}
 .chunk.subj .en,.chunk.verb .en,.chunk.obj .en,.chunk.comp .en{font-weight:700}
+.chunk.inner{border-top-style:dashed}.chunk.inner .en{font-weight:400}.chunk .by{margin-top:.2rem;font-size:.75rem}
 .point{margin:.5rem 0;padding:.7rem .85rem;border-radius:.55rem;background:var(--warn)}.point q{font-family:Georgia,serif}
 #overview ol{list-style:none;margin:.4rem 0 .8rem;padding:0}
 #overview li+li{margin-top:.35rem}

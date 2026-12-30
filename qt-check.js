@@ -116,54 +116,151 @@
     #ammi-how summary:after{content:'펼치기 ⌄';margin-left:auto;color:#2147c4;font-size:14px;font-weight:700;white-space:nowrap}
     #ammi-how[open] summary:after{content:'접기 ⌃'}
     #ammi-how summary strong{font-size:20px}
-    #ammi-how .steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:22px 18px;padding:18px}
+    #ammi-how .steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:22px 18px;padding:18px}
     #ammi-how figure{margin:0;min-width:0}
     #ammi-how figcaption{font-size:15px;line-height:1.65;color:#405376;word-break:keep-all}
     #ammi-how figcaption b{display:block;color:#132d60;font-size:17px;margin:10px 0 3px}
-    #ammi-how .demo{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;height:132px;border-radius:15px;background:var(--paper);font:600 14px/1.5 system-ui;position:relative}
-    #ammi-how .paper{background:white;padding:10px 14px;box-shadow:0 3px 10px #22337412;border-radius:12px;min-width:72%;box-sizing:border-box}
-    #ammi-how .pill{display:inline-block;background:#2147c4;color:white;border-radius:10px;padding:7px 12px;font-size:14px}
-    #ammi-how .demo svg{position:absolute;bottom:7px;right:14%;filter:drop-shadow(0 2px 2px #1232)}
-    #ammi-how .strip{display:flex;gap:5px}
-    #ammi-how .strip i{display:grid;place-items:center;width:46px;height:55px;background:white;border-radius:6px;font-size:12px;font-style:normal;border-top:6px solid #4873f6}
-    #ammi-how .strip i:nth-child(even){border-color:#fcaf49}
-    #ammi-how .close-how{display:block;margin:0 auto 18px;border:0;border-radius:12px;padding:12px 24px;color:#2147c4;background:#edf2ff;font-weight:bold;cursor:pointer}
+    #ammi-how .shot{margin-top:12px;border-radius:14px;border:1px solid #cfdbef;overflow:hidden;box-shadow:0 3px 10px #1a46880d}
+    #ammi-how figure{display:flex;flex-direction:column}
+    #ammi-how figcaption{flex:1}
+    #ammi-safari{padding:16px;background:#eef5ff;border-radius:16px}
+    #ammi-safari small{color:#324a73}
+        #ammi-how .close-how{display:block;margin:0 auto 18px;border:0;border-radius:12px;padding:12px 24px;color:#2147c4;background:#edf2ff;font-weight:bold;cursor:pointer}
     #ammi-safari{display:flex;align-items:center;gap:9px;margin:0 0 16px;flex-wrap:wrap}
     #ammi-safari a,#ammi-safari button{font:700 15px/1.5 system-ui;border-radius:12px;padding:12px 15px;text-decoration:none;border:0;background:#e8efff;color:#193988}
     #ammi-safari a{background:#2147c4;color:white}
     #ammi-safari small{width:100%;font-size:14px}
     </style>
     <summary><svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#2147c4"/><path d="M6 10q6-2 12 2 6-4 12-2v16q-6-2-12 1-6-3-12-1Z" fill="white"/><path d="M18 12v15" stroke="#2147c4"/></svg><strong>큐티 사용법</strong></summary>
-    <div class="steps"></div><button type="button" class="close-how">사용법 접기 ↑</button>`;
-    const pointer='<svg width="36" height="40" viewBox="0 0 36 40" aria-hidden="true"><path d="M4 8h4M9 1l2 4M21 1l-2 4" stroke="#ff9838" stroke-width="3" stroke-linecap="round"/><path d="M13 35L3 23Q1 17 7 19L12 23V10Q15 4 18 10V18Q21 14 24 18Q28 16 29 20Q35 19 32 29L29 36Z" stroke="#162f64" stroke-width="2" fill="white"/></svg>';
+    <p style="margin:16px 18px 0;color:#405376;font-size:15px">아래는 화면 예시입니다. 실제 화면에서 빨간 테두리로 표시한 곳을 눌러 보세요.</p><div class="steps"></div><button type="button" class="close-how">사용법 접기 ↑</button>`;
     const steps=[
-      ['이름 저장하기','처음 열면 본인 이름을 입력하고 ‘이름 저장’을 누르세요. 같은 브라우저에서는 다음부터 바로 시작해요.','#eaf0ff','<div class="paper">이름　 김하늘</div><span class="pill">이름 저장</span>'],
-      ['오늘의 말씀 읽기','홈에서 ‘오늘의 큐티 읽기’를 누르세요. 다른 날의 말씀은 ‘날짜별 큐티’에서 찾을 수 있어요.','#fff1d7','<div style="font-size:30px">📖</div><span class="pill">오늘의 큐티 읽기 ↗</span>'],
-      ['본문과 해설 오가기','본문 소제목을 누르면 해당 해설로 이동해요. 해설 소제목을 누르면 본문으로 돌아와요.','#e5f7f1','<div class="paper">본문 소제목　 <span style="color:#2054bc">해설 ↓</span></div><div class="paper">해설 소제목　 <span style="color:#2054bc">본문 ↑</span></div>'],
-      ['마음에 남는 구절에 밑줄 긋기','‘밑줄 긋기’를 켜고 문단을 누르세요. 다시 누르면 지워져요. 글자만 선택하면 그 부분에만 밑줄을 그을 수 있어요.','#fff0e4','<span class="pill">밑줄 긋기</span><div class="paper">주의 말씀은 <span style="border-bottom:3px solid #ed8536">내 발에 등이요</span></div>'],
-      ['읽다가 메모하기','왼쪽 아래 ‘메모’를 눌러 생각을 적으세요. ‘접기’를 누른 뒤 ‘내 메모’를 열면 이어 쓸 수 있어요.','#fff6d8','<div class="paper">✎ 내 메모　 <span style="float:right">접기 ⌄</span><hr>오늘 기억하고 싶은 말씀…</div>'],
-      ['묵상 질문에 답하기','질문 아래 빈칸에 답을 적어 보세요. 답변과 메모는 이 브라우저에만 저장되고 관리자에게 전송되지 않아요.','#eeeaff','<div class="paper">오늘 어떻게 실천할까요?<div style="margin-top:8px;border:1px solid #bac5e5;padding:6px;border-radius:6px;color:#53618a">내 답변 쓰기 │</div></div>'],
-      ['큐티 완료하기','다 읽었다면 맨 아래에서 ‘큐티 완료’를 누르세요. 이름과 완료 시각은 비공개로 기록되고 화면에는 인원만 보여요.','#e1f6ef','<div>오늘 3명 큐티 완료</div><span class="pill">✓ 큐티 완료</span>'],
-      ['큐티 카드 저장하기','‘이 말씀으로 카드 만들기’를 누르고 다운로드하세요. 아이폰 공유 창에서는 ‘이미지 저장’을 선택하세요.','#e9efff','<div class="strip"><i>표지</i><i>말씀</i><i>묵상</i><i>질문</i></div><span class="pill">다운로드 ↓</span>'],
-      ['홈 화면에 추가하기','아이폰은 Safari에서 공유 → 홈 화면에 추가 → 추가를 누르세요. 안드로이드는 Chrome 메뉴에서 앱 설치 또는 홈 화면에 추가를 선택하세요.','#f2edff','<div class="paper">Safari　□↑ 공유</div><div class="paper">⊞　홈 화면에 추가</div>']
+      ['이름 저장하기','처음 열면 본인 이름을 입력하고 ‘이름 저장’을 누르세요. 같은 브라우저에서는 다음부터 바로 시작해요.'],
+      ['오늘의 말씀 읽기','홈에서 ‘오늘의 큐티 읽기’를 누르세요. 다른 날의 말씀은 ‘날짜별 큐티’에서 찾을 수 있어요.'],
+      ['본문과 해설 오가기','본문 소제목을 누르면 해당 해설로 이동해요. 해설 소제목을 누르면 본문으로 돌아와요.'],
+      ['마음에 남는 구절에 밑줄 긋기','‘밑줄 긋기’를 켜고 문단을 누르세요. 다시 누르면 지워져요. 글자만 선택하면 그 부분에만 밑줄을 그을 수 있어요.'],
+      ['읽다가 메모하기','왼쪽 아래 ‘메모’를 눌러 생각을 적으세요. ‘접기’를 누른 뒤 ‘내 메모’를 열면 이어 쓸 수 있어요.'],
+      ['묵상 질문에 답하기','질문 아래 빈칸에 답을 적어 보세요. 답변과 메모는 이 브라우저에만 저장되고 관리자에게 전송되지 않아요.'],
+      ['큐티 완료하기','다 읽었다면 맨 아래에서 ‘큐티 완료’를 누르세요. 이름과 완료 시각은 비공개로 기록되고 화면에는 인원만 보여요.'],
+      ['큐티 카드 저장하기','‘이 말씀으로 카드 만들기’를 누르고 다운로드하세요. 아이폰 공유 창에서는 ‘이미지 저장’을 선택하세요.'],
+      ['홈 화면에 추가하기','아이폰은 Safari에서 공유 → 홈 화면에 추가 → 추가를 누르세요. 안드로이드는 Chrome 메뉴에서 앱 설치 또는 홈 화면에 추가를 선택하세요.'],
     ];
-    manual.querySelector('.steps').innerHTML=steps.map(([title,body,color,art],i)=>
-      '<figure><div class="demo" aria-hidden="true" style="--paper:'+color+'">'+art+pointer+'</div><figcaption><b>'+(i+1)+'. '+title+'</b>'+body+'</figcaption></figure>').join('');
+    manual.querySelector('.steps').innerHTML=steps.map(([title,body],i)=>
+      '<figure><figcaption><b>'+(i+1)+'. '+title+'</b>'+body+'</figcaption><div class="shot" inert aria-hidden="true"></div></figure>').join('');
+    manual.addEventListener('toggle',()=>{
+      if(!manual.open)return;
+      const today=document.getElementById('today');
+      const days=JSON.parse(document.getElementById('site-data').textContent);
+      const day=days.find(d=>d.key===today?.hash.split('/').pop())||days[0];
+      const raw=document.createElement('template');
+      raw.innerHTML=day?.html||'';
+      const lines=Array.from(raw.content.querySelectorAll('p,h3,h4,li'),n=>n.textContent.trim());
+      const heading=lines.find(t=>/^1[.)]/.test(t)&&t.length<65)||'1) 말씀을 읽어 보세요';
+      const verse=lines.find(t=>/^1\s/.test(t))?.slice(0,50)||day.passage;
+      const question=lines.find(t=>t.endsWith('?')&&t.length<100)||'오늘 말씀에서 마음에 남은 구절은 무엇인가요?';
+      const styles=Array.from(document.querySelectorAll('head style'),el=>el.textContent).join('\n');
+      const copy=selector=>{
+        const node=document.querySelector(selector)?.cloneNode(true);
+        if(!node)return document.createElement('div');
+        node.removeAttribute('hidden');
+        for(const el of node.querySelectorAll('input,textarea')){el.value='';el.removeAttribute('value');el.textContent=''}
+        for(const el of [node,...node.querySelectorAll('[href]')])el.removeAttribute('href');
+        return node;
+      };
+      manual.querySelectorAll('.shot').forEach((host,i)=>{
+        const root=host.shadowRoot||host.attachShadow({mode:'open'});
+        const css=document.createElement('style');
+        css.textContent=styles+`
+        :host{display:block;pointer-events:none;font:15px/1.6 system-ui;color:#132656}
+        .view{padding:16px;background:white;overflow:hidden;overflow-wrap:anywhere}
+        .view *{max-width:100%;box-sizing:border-box}
+        .view :is(h2,h3,p){margin:4px 0 10px;line-height:1.55}
+        .view h2,.view h3{font-size:18px}
+        .view button,.view a{white-space:normal}
+        .view .qt-online-dialog,.view #ammi-memo,.view #ammi-install,.view .qt-online-panel{display:block!important;position:static!important;inset:auto!important;margin:0!important;padding:12px!important;width:100%!important;max-width:none!important;box-shadow:none!important;transform:none!important}
+        .view textarea{width:100%;min-height:64px!important;height:76px!important;padding:10px;font:15px system-ui;border-radius:10px;border:1px solid #bdc9dd}
+        .view .target{outline:3px solid #f24d35!important;outline-offset:3px!important}
+        .view .ammi-pen{display:block}.view .ammi-pen span{display:none}
+        .view .tag{font-weight:bold;color:#50638a;font-size:13px;margin-bottom:8px}
+        .view .qt-online-dialog p{font-size:13px}
+        .view #reading-body{display:block!important}
+        `;
+        const view=document.createElement('div');view.className='view';
+        root.replaceChildren(css,view);
+        const add=(tag,text,cls='')=>{const n=document.createElement(tag);n.className=cls;n.textContent=text;view.append(n);return n};
+        const focus=el=>el?.classList.add('target');
+        if(i===0){
+          const d=copy('.qt-online-dialog');d.setAttribute('open','');
+          d.querySelector('input').placeholder='본인 이름';
+          d.querySelector('[type=button]').remove();
+          view.append(d);focus(d.querySelector('[type=submit]'));
+        }else if(i===1){
+          add('div',day.label,'tag');add('h2',day.passage);
+          const btn=copy('#today');view.append(btn);focus(btn);
+          view.append(copy('#home .ammi-make'));
+        }else if(i===2||i===3){
+          add('div',day.passage,'tag');
+          const body=document.createElement('div');body.id='reading-body';
+          if(i===2){
+            for(const back of [false,true]){
+              const h=document.createElement('b');h.textContent=back?'해설':'본문';
+              const btn=document.createElement('button');btn.className='qt-jump';btn.textContent=heading;
+              if(back)btn.dataset.back='';
+              const small=document.createElement('small');small.textContent=back?'본문 ↑':'해설 ↓';
+              btn.append(small);body.append(h,btn);focus(small);
+            }
+          }else{
+            const bar=copy('.ammi-pen');bar.querySelectorAll('button')[1]?.remove();view.append(bar);focus(bar.querySelector('button'));
+            const line=document.createElement('span');line.className='ammi-line';line.textContent=verse+'…';body.append(line);
+          }
+          view.append(body);
+        }else if(i===4){
+          const closed=copy('#ammi-memo button');closed.textContent='✎ 메모';
+          const dock=add('div','');dock.id='ammi-memo';dock.append(closed);focus(closed);
+          const m=copy('#ammi-memo');m.classList.add('open');m.querySelector('button').textContent='접기 ⌄';
+          m.querySelector('#ammi-note').hidden=false;m.querySelector('strong').textContent=day.passage;
+          m.querySelector('small').textContent='이 브라우저에만 자동 저장됩니다.';dock.removeAttribute('id');
+          dock.style.cssText='margin:0 0 14px;padding:12px;background:#f6f8fe';closed.style.cssText='background:#163b96;color:white;border-radius:25px;padding:10px 16px;border:0';
+          view.append(m);focus(m.querySelector('button'));
+        }else if(i===5){
+          add('div','질문 1','tag');add('p',question);
+          const box=add('textarea','');box.placeholder='나의 답변';focus(box);
+        }else if(i===6){
+          const panel=copy('#reader .qt-online-panel');panel.querySelector('[role=status]')?.remove();
+          view.append(panel);focus(panel.querySelector('[data-qt-complete]'));
+        }else if(i===7){
+          add('div',day.label,'tag');add('h2',day.passage);
+          const btn=copy('#reader .ammi-make');btn.style.display='inline-block';view.append(btn);focus(btn);
+          add('p','다운로드하시겠습니까?');focus(add('button','다운로드','button'));
+        }else{
+          const install=copy('#ammi-install');
+          install.querySelectorAll('style,details,input,[role=status],.intro').forEach(n=>n.remove());
+          view.append(install);focus(install.querySelector('.start'));
+        }
+      });
+    });
     manual.querySelector('.close-how').onclick=()=>{manual.open=false;manual.querySelector('summary').focus();manual.scrollIntoView({block:'center'})};
     guide.before(manual);
-    if(ios&&!safari&&!standalone.matches&&!navigator.standalone){
+    {
       const quick=document.createElement('div');
       quick.id='ammi-safari';
-      quick.innerHTML='<a>Safari로 바로 열기 ↗</a><button type="button">주소 복사</button><small role="status">열리지 않으면 주소를 복사해 Safari 주소창에 붙여 넣으세요.</small>';
-      const launch=quick.querySelector('a');
-      launch.href=link.replace(/^https:/,'x-safari-https:');
-      launch.onclick=()=>{get('.apple').open=true};
+      quick.innerHTML='<a>Safari로 바로 열기 ↗</a><button type="button">주소 복사</button><small role="status"></small>';
+      const launch=quick.querySelector('a'),message=quick.querySelector('small');
+      launch.href=ios&&!safari?link.replace(/^https:/,'x-safari-https:'):link;
+      message.textContent=safari?'현재 Safari에서 보고 있어요. 공유 → 홈 화면에 추가를 누르세요.':ios?'이동이 안 되면 주소를 복사해 Safari 주소창에 붙여 넣으세요.':'아이폰용 기능입니다. 아이폰에서 이 페이지를 열어 주세요.';
+      launch.onclick=e=>{
+        if(ios&&!safari)return;
+        e.preventDefault();
+        if(safari&&!guide.hidden){
+          get('.apple').open=true;
+          get('.apple').scrollIntoView({block:'center'});
+        }else message.textContent=ios?'이미 홈 화면 앱으로 열려 있습니다.':'아이폰에서 이 링크를 열고 ‘Safari로 바로 열기’를 눌러 주세요. 아래 주소를 복사해 아이폰으로 보내셔도 됩니다.';
+      };
       quick.querySelector('button').onclick=async()=>{
         await get('.copy').onclick();
-        quick.querySelector('small').textContent=status.textContent;
-        if(!get('input').hidden)get('input').scrollIntoView({block:'center'});
+        message.textContent=status.textContent;
+        if(!get('input').hidden){const field=get('input').cloneNode();field.value=link;quick.querySelector('input')?.remove();quick.append(field);field.select()}
       };
-      manual.after(quick);
+      manual.before(quick);
     }
     guide.after(makeReflectionNote());
   }

@@ -106,6 +106,65 @@
     };
     refresh();
     home.insertBefore(guide, home.querySelector('#archive'));
+    const manual=document.createElement('details');
+    manual.id='ammi-how';
+    manual.className='section card';
+    manual.innerHTML=`<style>
+    #ammi-how{padding:0;border:1px solid #d6e1ff;border-radius:20px;background:white;overflow:hidden;color:#142b58;margin-bottom:16px}
+    #ammi-how summary{display:flex;align-items:center;gap:12px;padding:18px;cursor:pointer;list-style:none;background:#f0f5ff}
+    #ammi-how summary::-webkit-details-marker{display:none}
+    #ammi-how summary:after{content:'펼치기 ⌄';margin-left:auto;color:#2147c4;font-size:14px;font-weight:700;white-space:nowrap}
+    #ammi-how[open] summary:after{content:'접기 ⌃'}
+    #ammi-how summary strong{font-size:20px}
+    #ammi-how .steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:22px 18px;padding:18px}
+    #ammi-how figure{margin:0;min-width:0}
+    #ammi-how figcaption{font-size:15px;line-height:1.65;color:#405376;word-break:keep-all}
+    #ammi-how figcaption b{display:block;color:#132d60;font-size:17px;margin:10px 0 3px}
+    #ammi-how .demo{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;height:132px;border-radius:15px;background:var(--paper);font:600 14px/1.5 system-ui;position:relative}
+    #ammi-how .paper{background:white;padding:10px 14px;box-shadow:0 3px 10px #22337412;border-radius:12px;min-width:72%;box-sizing:border-box}
+    #ammi-how .pill{display:inline-block;background:#2147c4;color:white;border-radius:10px;padding:7px 12px;font-size:14px}
+    #ammi-how .demo svg{position:absolute;bottom:7px;right:14%;filter:drop-shadow(0 2px 2px #1232)}
+    #ammi-how .strip{display:flex;gap:5px}
+    #ammi-how .strip i{display:grid;place-items:center;width:46px;height:55px;background:white;border-radius:6px;font-size:12px;font-style:normal;border-top:6px solid #4873f6}
+    #ammi-how .strip i:nth-child(even){border-color:#fcaf49}
+    #ammi-how .close-how{display:block;margin:0 auto 18px;border:0;border-radius:12px;padding:12px 24px;color:#2147c4;background:#edf2ff;font-weight:bold;cursor:pointer}
+    #ammi-safari{display:flex;align-items:center;gap:9px;margin:0 0 16px;flex-wrap:wrap}
+    #ammi-safari a,#ammi-safari button{font:700 15px/1.5 system-ui;border-radius:12px;padding:12px 15px;text-decoration:none;border:0;background:#e8efff;color:#193988}
+    #ammi-safari a{background:#2147c4;color:white}
+    #ammi-safari small{width:100%;font-size:14px}
+    </style>
+    <summary><svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#2147c4"/><path d="M6 10q6-2 12 2 6-4 12-2v16q-6-2-12 1-6-3-12-1Z" fill="white"/><path d="M18 12v15" stroke="#2147c4"/></svg><strong>큐티 사용법</strong></summary>
+    <div class="steps"></div><button type="button" class="close-how">사용법 접기 ↑</button>`;
+    const pointer='<svg width="36" height="40" viewBox="0 0 36 40" aria-hidden="true"><path d="M4 8h4M9 1l2 4M21 1l-2 4" stroke="#ff9838" stroke-width="3" stroke-linecap="round"/><path d="M13 35L3 23Q1 17 7 19L12 23V10Q15 4 18 10V18Q21 14 24 18Q28 16 29 20Q35 19 32 29L29 36Z" stroke="#162f64" stroke-width="2" fill="white"/></svg>';
+    const steps=[
+      ['이름 저장하기','처음 열면 본인 이름을 입력하고 ‘이름 저장’을 누르세요. 같은 브라우저에서는 다음부터 바로 시작해요.','#eaf0ff','<div class="paper">이름　 김하늘</div><span class="pill">이름 저장</span>'],
+      ['오늘의 말씀 읽기','홈에서 ‘오늘의 큐티 읽기’를 누르세요. 다른 날의 말씀은 ‘날짜별 큐티’에서 찾을 수 있어요.','#fff1d7','<div style="font-size:30px">📖</div><span class="pill">오늘의 큐티 읽기 ↗</span>'],
+      ['본문과 해설 오가기','본문 소제목을 누르면 해당 해설로 이동해요. 해설 소제목을 누르면 본문으로 돌아와요.','#e5f7f1','<div class="paper">본문 소제목　 <span style="color:#2054bc">해설 ↓</span></div><div class="paper">해설 소제목　 <span style="color:#2054bc">본문 ↑</span></div>'],
+      ['마음에 남는 구절에 밑줄 긋기','‘밑줄 긋기’를 켜고 문단을 누르세요. 다시 누르면 지워져요. 글자만 선택하면 그 부분에만 밑줄을 그을 수 있어요.','#fff0e4','<span class="pill">밑줄 긋기</span><div class="paper">주의 말씀은 <span style="border-bottom:3px solid #ed8536">내 발에 등이요</span></div>'],
+      ['읽다가 메모하기','왼쪽 아래 ‘메모’를 눌러 생각을 적으세요. ‘접기’를 누른 뒤 ‘내 메모’를 열면 이어 쓸 수 있어요.','#fff6d8','<div class="paper">✎ 내 메모　 <span style="float:right">접기 ⌄</span><hr>오늘 기억하고 싶은 말씀…</div>'],
+      ['묵상 질문에 답하기','질문 아래 빈칸에 답을 적어 보세요. 답변과 메모는 이 브라우저에만 저장되고 관리자에게 전송되지 않아요.','#eeeaff','<div class="paper">오늘 어떻게 실천할까요?<div style="margin-top:8px;border:1px solid #bac5e5;padding:6px;border-radius:6px;color:#53618a">내 답변 쓰기 │</div></div>'],
+      ['큐티 완료하기','다 읽었다면 맨 아래에서 ‘큐티 완료’를 누르세요. 이름과 완료 시각은 비공개로 기록되고 화면에는 인원만 보여요.','#e1f6ef','<div>오늘 3명 큐티 완료</div><span class="pill">✓ 큐티 완료</span>'],
+      ['큐티 카드 저장하기','‘이 말씀으로 카드 만들기’를 누르고 다운로드하세요. 아이폰 공유 창에서는 ‘이미지 저장’을 선택하세요.','#e9efff','<div class="strip"><i>표지</i><i>말씀</i><i>묵상</i><i>질문</i></div><span class="pill">다운로드 ↓</span>'],
+      ['홈 화면에 추가하기','아이폰은 Safari에서 공유 → 홈 화면에 추가 → 추가를 누르세요. 안드로이드는 Chrome 메뉴에서 앱 설치 또는 홈 화면에 추가를 선택하세요.','#f2edff','<div class="paper">Safari　□↑ 공유</div><div class="paper">⊞　홈 화면에 추가</div>']
+    ];
+    manual.querySelector('.steps').innerHTML=steps.map(([title,body,color,art],i)=>
+      '<figure><div class="demo" aria-hidden="true" style="--paper:'+color+'">'+art+pointer+'</div><figcaption><b>'+(i+1)+'. '+title+'</b>'+body+'</figcaption></figure>').join('');
+    manual.querySelector('.close-how').onclick=()=>{manual.open=false;manual.querySelector('summary').focus();manual.scrollIntoView({block:'center'})};
+    guide.before(manual);
+    if(ios&&!safari&&!standalone.matches&&!navigator.standalone){
+      const quick=document.createElement('div');
+      quick.id='ammi-safari';
+      quick.innerHTML='<a>Safari로 바로 열기 ↗</a><button type="button">주소 복사</button><small role="status">열리지 않으면 주소를 복사해 Safari 주소창에 붙여 넣으세요.</small>';
+      const launch=quick.querySelector('a');
+      launch.href=link.replace(/^https:/,'x-safari-https:');
+      launch.onclick=()=>{get('.apple').open=true};
+      quick.querySelector('button').onclick=async()=>{
+        await get('.copy').onclick();
+        quick.querySelector('small').textContent=status.textContent;
+        if(!get('input').hidden)get('input').scrollIntoView({block:'center'});
+      };
+      manual.after(quick);
+    }
     guide.after(makeReflectionNote());
   }
 

@@ -137,7 +137,7 @@
       ['이름 저장하기','처음 열면 본인 이름을 입력하고 ‘이름 저장’을 누르세요. 같은 브라우저에서는 다음부터 바로 시작해요.'],
       ['오늘의 말씀 읽기','홈에서 ‘오늘의 큐티 읽기’를 누르세요. 다른 날의 말씀은 ‘날짜별 큐티’에서 찾을 수 있어요.'],
       ['본문과 해설 오가기','본문 소제목을 누르면 해당 해설로 이동해요. 해설 소제목을 누르면 본문으로 돌아와요.'],
-      ['글자 크기 조절과 자동 밑줄','− 또는 ＋로 글자 크기를 바꾸세요. 원하는 문장을 드래그하면 자동으로 밑줄이 생겨요. 휴대폰에서는 길게 눌러 범위를 선택하세요. 밑줄을 누르면 지워져요.'],
+      ['글자 크기 조절과 자동 밑줄','본문 오른쪽 위의 − 또는 ＋로 글자 크기를 바꾸세요. 원하는 문장을 드래그하면 자동으로 밑줄이 생겨요. 휴대폰에서는 길게 눌러 범위를 선택하세요. 밑줄을 누르면 지워져요.'],
       ['읽다가 메모하기','왼쪽 아래 ‘메모’를 눌러 생각을 적으세요. ‘접기’를 누른 뒤 ‘내 메모’를 열면 이어 쓸 수 있어요.'],
       ['묵상 질문에 답하기','질문 아래 빈칸에 답을 적어 보세요. 답변과 메모는 이 브라우저에만 저장되고 관리자에게 전송되지 않아요.'],
       ['큐티 완료하기','다 읽었다면 맨 아래에서 ‘큐티 완료’를 누르세요. 이름과 완료 시각은 비공개로 기록되고 화면에는 인원만 보여요.'],
@@ -607,13 +607,13 @@ function render(i,c){
     bar.setAttribute('role','group');
     bar.setAttribute('aria-label','본문 글자 크기');
     bar.innerHTML=`<strong>글자 크기</strong><button type="button" aria-label="글자 작게">−</button><output aria-live="polite"></output><button type="button" aria-label="글자 크게">＋</button>`;
-    readingBody.before(bar);
+    (readingTitle.closest('article') || readingTitle.parentElement).prepend(bar);
     const tip=document.createElement('p');
     tip.textContent='원하는 글을 드래그하면 밑줄이 생겨요. 밑줄을 누르면 지워져요.';
     tip.style.cssText='font-size:14px;color:#465d80;margin:8px 0 16px;line-height:1.6';
-    bar.after(tip);
+    readingBody.before(tip);
     readerStyle.textContent+=`
-      .ammi-size{display:flex;align-items:center;justify-content:center;gap:10px;background:#eff4ff;color:#183670;border-radius:14px;padding:6px;margin:12px 0 6px;font:600 15px/1.4 system-ui;position:sticky;top:var(--ammi-top,0px);z-index:8}
+      .ammi-size{display:flex;align-items:center;justify-content:flex-end;width:fit-content;max-width:100%;box-sizing:border-box;align-self:flex-end;justify-self:end;gap:6px;background:#eff4ff;color:#183670;border-radius:14px;padding:4px 5px 4px 10px;margin:0 0 8px auto;font:600 15px/1.4 system-ui;position:sticky;top:var(--ammi-top,0px);z-index:8}
       .ammi-size button{cursor:pointer;background:#fff;color:#2147c4;border:1px solid #cfddfa;border-radius:12px;width:44px;height:44px;padding:0;font:700 24px/1 system-ui}
       .ammi-size button:disabled{opacity:.4;cursor:default}
       .ammi-size output{min-width:42px;text-align:center;font-variant-numeric:tabular-nums}
@@ -671,7 +671,7 @@ function render(i,c){
       }
     }
     function initPen(){
-      clearTimeout(lineTimer);dragging=false;touching=false;
+      cancelLine();dragging=false;touching=false;
       storageKey='ammi.lines.v1:'+location.hash.split('/').pop()+':'+readingTitle.textContent.trim();
       blocks=Array.from(readingBody.querySelectorAll('p,li,blockquote,pre')).filter(el=>
         !el.closest('aside,form,button,[hidden]')&&!el.querySelector('button,input,textarea,p,li,blockquote,pre')&&el.textContent.trim());
@@ -730,26 +730,40 @@ function render(i,c){
         changeLines(chosen,erase);
       }
     }
-    function scheduleLine(delay){
+    let touching=false,frame=0;
+    function cancelLine(){
       clearTimeout(lineTimer);
-      if(!dragging&&!window.getSelection()?.isCollapsed)lineTimer=setTimeout(finishSelection,delay);
+      cancelAnimationFrame(frame);
+      frame=0;
     }
-    let touching=false;
-    readingBody.addEventListener('touchstart',()=>{touching=true;clearTimeout(lineTimer)},{passive:true});
-    function releaseTouch(){if(touching){touching=false;scheduleLine(850)}}
-    document.addEventListener('touchend',releaseTouch);
-    document.addEventListener('touchcancel',releaseTouch);
-    readingBody.addEventListener('pointerdown',e=>{
+    function queueLine(){
       clearTimeout(lineTimer);
+      if(!touching&&!dragging&&!frame){
+        frame=requestAnimationFrame(()=>{frame=0;finishSelection()});
+      }
+    }
+    // Native selection handles can change the range without a pointerup event.
+    function onRangeChange(){
+      clearTimeout(lineTimer);
+      if(!frame&&!touching&&!dragging&&!window.getSelection()?.isCollapsed)
+        lineTimer=setTimeout(queueLine,150);
+    }
+    readingBody.addEventListener('touchstart',()=>{touching=true;cancelLine()},{passive:true});
+    document.addEventListener('touchend',e=>{
+      if(touching&&!e.touches.length){touching=false;queueLine()}
+    });
+    document.addEventListener('touchcancel',()=>{touching=false;onRangeChange()});
+    readingBody.addEventListener('pointerdown',e=>{
+      cancelLine();
       dragging=e.pointerType!=='touch';
     });
-    document.addEventListener('pointerup',e=>{
+    document.addEventListener('pointerup',()=>{
       dragging=false;
-      scheduleLine(e.pointerType==='touch'?850:20);
+      queueLine();
     });
-    document.addEventListener('pointercancel',()=>{dragging=false;scheduleLine(850)});
-    window.addEventListener('blur',()=>{touching=false;dragging=false;clearTimeout(lineTimer)});
-    document.addEventListener('selectionchange',()=>scheduleLine(850));
+    document.addEventListener('pointercancel',()=>{dragging=false;onRangeChange()});
+    window.addEventListener('blur',()=>{touching=false;dragging=false;cancelLine()});
+    document.addEventListener('selectionchange',onRangeChange);
     readingBody.addEventListener('click',e=>{
       const span=e.target.closest('.ammi-line');
       if(!span||!window.getSelection()?.isCollapsed||e.target.closest('a,button'))return;

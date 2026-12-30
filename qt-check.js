@@ -137,7 +137,7 @@
       ['이름 저장하기','처음 열면 본인 이름을 입력하고 ‘이름 저장’을 누르세요. 같은 브라우저에서는 다음부터 바로 시작해요.'],
       ['오늘의 말씀 읽기','홈에서 ‘오늘의 큐티 읽기’를 누르세요. 다른 날의 말씀은 ‘날짜별 큐티’에서 찾을 수 있어요.'],
       ['본문과 해설 오가기','본문 소제목을 누르면 해당 해설로 이동해요. 해설 소제목을 누르면 본문으로 돌아와요.'],
-      ['글자 크기 조절과 자동 밑줄','본문 오른쪽 위의 − 또는 ＋로 글자 크기를 바꾸세요. 원하는 문장을 드래그하면 자동으로 밑줄이 생겨요. 휴대폰에서는 길게 눌러 범위를 선택하세요. 밑줄을 누르면 지워져요.'],
+      ['글자 크기 조절과 밑줄·복사','본문 오른쪽 위의 − 또는 ＋로 글자 크기를 바꾸세요. 문장을 드래그하거나 길게 선택한 뒤 ‘밑줄 긋기’ 또는 ‘복사’를 누르세요. 밑줄 친 부분을 선택하면 ‘밑줄 지우기’도 나와요.'],
       ['읽다가 메모하기','왼쪽 아래 ‘메모’를 눌러 생각을 적으세요. ‘접기’를 누른 뒤 ‘내 메모’를 열면 이어 쓸 수 있어요.'],
       ['묵상 질문에 답하기','질문 아래 빈칸에 답을 적어 보세요. 답변과 메모는 이 브라우저에만 저장되고 관리자에게 전송되지 않아요.'],
       ['큐티 완료하기','다 읽었다면 맨 아래에서 ‘큐티 완료’를 누르세요. 이름과 완료 시각은 비공개로 기록되고 화면에는 인원만 보여요.'],
@@ -213,6 +213,13 @@
             const line=document.createElement('span');line.className='ammi-line';line.textContent=verse+'…';body.append(line);
           }
           view.append(body);
+          if(i===3){
+            const tools=copy('.ammi-tools');
+            tools.style.cssText='position:static;transform:none;margin:14px auto 0;max-width:100%';
+            tools.querySelectorAll('button').forEach((btn,j)=>btn.hidden=j>1);
+            tools.querySelector('small').textContent='';
+            view.append(tools);
+          }
         }else if(i===4){
           const closed=copy('#ammi-memo button');closed.textContent='✎ 메모';
           const dock=add('div','');dock.id='ammi-memo';dock.append(closed);focus(closed);
@@ -609,7 +616,7 @@ function render(i,c){
     bar.innerHTML=`<strong>글자 크기</strong><button type="button" aria-label="글자 작게">−</button><output aria-live="polite"></output><button type="button" aria-label="글자 크게">＋</button>`;
     (readingTitle.closest('article') || readingTitle.parentElement).prepend(bar);
     const tip=document.createElement('p');
-    tip.textContent='원하는 글을 드래그하면 밑줄이 생겨요. 밑줄을 누르면 지워져요.';
+    tip.textContent='글을 선택한 뒤 아래에서 밑줄 긋기 또는 복사를 누르세요.';
     tip.style.cssText='font-size:14px;color:#465d80;margin:8px 0 16px;line-height:1.6';
     readingBody.before(tip);
     readerStyle.textContent+=`
@@ -645,7 +652,7 @@ function render(i,c){
     smaller.onclick=()=>resizeText(-1);
     larger.onclick=()=>resizeText(1);
     resizeText(0);
-    let blocks=[],marks=[],storageKey='',lineTimer,dragging=false;
+    let blocks=[],marks=[],storageKey='';
     function paint(i){
       const el=blocks[i];
       for(const span of el.querySelectorAll('.ammi-line')) span.replaceWith(...span.childNodes);
@@ -671,7 +678,7 @@ function render(i,c){
       }
     }
     function initPen(){
-      cancelLine();dragging=false;touching=false;
+      hideTools();
       storageKey='ammi.lines.v1:'+location.hash.split('/').pop()+':'+readingTitle.textContent.trim();
       blocks=Array.from(readingBody.querySelectorAll('p,li,blockquote,pre')).filter(el=>
         !el.closest('aside,form,button,[hidden]')&&!el.querySelector('button,input,textarea,p,li,blockquote,pre')&&el.textContent.trim());
@@ -706,11 +713,34 @@ function render(i,c){
         else localStorage.setItem(storageKey,JSON.stringify(marks.map(([i,a,b])=>[i,a,b,blocks[i].textContent.slice(a,b)])));
       }catch{tip.textContent='이 브라우저에서 밑줄을 저장할 수 없습니다.';alert(tip.textContent)}
     }
-    function finishSelection(){
-      if(dragging||touching)return;
+    const menu=document.createElement('div');
+    menu.className='ammi-tools';
+    menu.setAttribute('role','group');
+    menu.setAttribute('aria-label','선택한 말씀');
+    menu.hidden=true;
+    menu.innerHTML='<button type="button">밑줄 긋기</button><button type="button">복사</button><button type="button">밑줄 지우기</button><button type="button" aria-label="선택 닫기">×</button><small role="status"></small>';
+    document.body.append(menu);
+    readerStyle.textContent+=`
+      .ammi-tools:not([hidden]){display:flex;align-items:center;justify-content:center;gap:5px;flex-wrap:wrap;position:fixed;bottom:calc(16px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 20px);box-sizing:border-box;padding:7px;border:1px solid #dae4fa;background:white;box-shadow:0 5px 24px #162e6133;border-radius:18px;z-index:10000;user-select:none;-webkit-user-select:none}
+      .ammi-tools button{border:0;border-radius:12px;padding:0 11px;min-height:44px;background:#edf2ff;color:#193d90;cursor:pointer;font:700 15px system-ui}
+      .ammi-tools button:first-child{background:#2147c4;color:white}
+      .ammi-tools button:nth-child(3){background:#fff2ed;color:#993819}
+      .ammi-tools small{width:100%;text-align:center;color:#183670}
+      .ammi-tools small:empty{display:none}
+      #reading-body .ammi-line{cursor:text}
+    `;
+    const [addLine,copyText,eraseLine,dismiss]=menu.querySelectorAll('button');
+    const feedback=menu.querySelector('small');
+    let parts=[],selectedText='',usingMenu=false;
+    function hideTools(){
+      menu.hidden=true;
+      parts=[];selectedText='';feedback.textContent='';
+    }
+    function updateTools(){
+      if(usingMenu)return;
       const sel=window.getSelection();
-      if(!sel?.rangeCount||sel.isCollapsed||!readingBody.contains(sel.anchorNode)||!readingBody.contains(sel.focusNode))return;
-      if(document.activeElement?.matches('input,textarea,[contenteditable=true]'))return;
+      if(!sel?.rangeCount||sel.isCollapsed||!readingBody.contains(sel.anchorNode)||!readingBody.contains(sel.focusNode)||
+        document.activeElement?.matches('input,textarea,[contenteditable=true]'))return hideTools();
       const r=sel.getRangeAt(0);
       const chosen=[];
       blocks.forEach((el,i)=>{
@@ -725,51 +755,42 @@ function render(i,c){
         if(el.textContent.slice(a,b).trim())chosen.push([i,a,b]);
       });
 
-      if(chosen.length){
-        const erase=chosen.every(([i,a,b])=>marks.some(([j,x,y])=>i===j&&x<=a&&y>=b));
-        changeLines(chosen,erase);
+
+      if(!chosen.length)return hideTools();
+      parts=chosen;
+      selectedText=sel.toString();
+      feedback.textContent='';
+      eraseLine.hidden=!chosen.some(([i,a,b])=>marks.some(([j,x,y])=>i===j&&x<b&&y>a));
+      addLine.hidden=chosen.every(([i,a,b])=>marks.some(([j,x,y])=>i===j&&x<=a&&y>=b));
+      menu.hidden=false;
+    }
+    menu.addEventListener('mousedown',e=>e.preventDefault());
+    menu.addEventListener('pointerdown',e=>{usingMenu=true;e.preventDefault()});
+    document.addEventListener('pointerup',()=>{usingMenu=false});
+    document.addEventListener('pointercancel',()=>{usingMenu=false});
+    document.addEventListener('selectionchange',updateTools);
+    window.addEventListener('hashchange',hideTools);
+    function applyLine(erase){
+      const selection=parts;
+      hideTools();
+      if(selection.length)changeLines(selection,erase);
+    }
+    addLine.onclick=()=>applyLine(false);
+    eraseLine.onclick=()=>applyLine(true);
+    dismiss.onclick=()=>{hideTools();window.getSelection()?.removeAllRanges()};
+    copyText.onclick=async()=>{
+      const value=selectedText;
+      if(!value)return;
+      try{
+        await navigator.clipboard.writeText(value);
+        if(value===selectedText)feedback.textContent='복사했습니다.';
+      }catch{
+        if(value!==selectedText)return;
+        let copied=false;
+        try{copied=window.getSelection().toString()===value&&document.execCommand('copy')}catch{}
+        feedback.textContent=copied?'복사했습니다.':'기기의 복사 메뉴 또는 Ctrl/Cmd+C를 사용해 주세요.';
       }
-    }
-    let touching=false,frame=0;
-    function cancelLine(){
-      clearTimeout(lineTimer);
-      cancelAnimationFrame(frame);
-      frame=0;
-    }
-    function queueLine(){
-      clearTimeout(lineTimer);
-      if(!touching&&!dragging&&!frame){
-        frame=requestAnimationFrame(()=>{frame=0;finishSelection()});
-      }
-    }
-    // Native selection handles can change the range without a pointerup event.
-    function onRangeChange(){
-      clearTimeout(lineTimer);
-      if(!frame&&!touching&&!dragging&&!window.getSelection()?.isCollapsed)
-        lineTimer=setTimeout(queueLine,150);
-    }
-    readingBody.addEventListener('touchstart',()=>{touching=true;cancelLine()},{passive:true});
-    document.addEventListener('touchend',e=>{
-      if(touching&&!e.touches.length){touching=false;queueLine()}
-    });
-    document.addEventListener('touchcancel',()=>{touching=false;onRangeChange()});
-    readingBody.addEventListener('pointerdown',e=>{
-      cancelLine();
-      dragging=e.pointerType!=='touch';
-    });
-    document.addEventListener('pointerup',()=>{
-      dragging=false;
-      queueLine();
-    });
-    document.addEventListener('pointercancel',()=>{dragging=false;onRangeChange()});
-    window.addEventListener('blur',()=>{touching=false;dragging=false;cancelLine()});
-    document.addEventListener('selectionchange',onRangeChange);
-    readingBody.addEventListener('click',e=>{
-      const span=e.target.closest('.ammi-line');
-      if(!span||!window.getSelection()?.isCollapsed||e.target.closest('a,button'))return;
-      const i=blocks.indexOf(span.closest('[data-pen-block]'));
-      if(i>=0)changeLines([[i,Number(span.dataset.from),Number(span.dataset.to)]],true);
-    });
+    };
     function labelReadingSections() {
       const children = Array.from(readingBody.children);
       const headings = children.filter(node => /^H[2-5]$/.test(node.tagName));

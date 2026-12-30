@@ -376,6 +376,76 @@ function render(i,c){
       }
     }
 
+    const memo=document.createElement('aside');
+    memo.id='ammi-memo';
+    memo.setAttribute('aria-label','본문 메모');
+    memo.innerHTML=`<button type="button" aria-expanded="false" aria-controls="ammi-note">✎ 메모</button>
+      <div id="ammi-note" hidden>
+        <strong></strong>
+        <textarea rows="4" aria-label="본문 메모 내용" placeholder="마음에 남은 말씀이나 질문을 적어 보세요."></textarea>
+        <small role="status"></small>
+      </div>`;
+    readingBody.before(memo);
+    const toggle=memo.querySelector('button'),note=memo.querySelector('textarea'),box=note.parentElement;
+    const hint=memo.querySelector('small');
+    readerStyle.textContent+=`
+      #ammi-memo {position:fixed;z-index:9980;left:16px;bottom:calc(16px + env(safe-area-inset-bottom));max-width:calc(100vw - 32px);text-align:left;color:#152f60}
+      #ammi-memo button {background:#163b96;color:white;border:0;border-radius:25px;padding:11px 17px;font:700 15px/1.5 system-ui;box-shadow:0 3px 15px #10235030;cursor:pointer}
+      #ammi-memo.open {width:380px;box-sizing:border-box;padding:12px 16px;border-radius:18px;background:#fffdf6;border:1px solid #e6dcc0;box-shadow:0 6px 32px #11245335;bottom:calc(var(--keyboard,0px) + 10px + env(safe-area-inset-bottom));max-height:var(--available,60vh);overflow:auto}
+      #ammi-memo.open button {float:right;background:#f6edda;color:#664512;box-shadow:none;padding:8px 13px}
+      #ammi-note strong {display:block;font-size:15px;line-height:38px}
+      #ammi-note textarea {display:block;box-sizing:border-box;width:100%;clear:both;margin:8px 0;padding:10px 12px;min-height:64px;height:clamp(74px,18vh,180px);background:white;color:#15254b;border:1px solid #ded5c2;border-radius:10px;font:400 16px/1.65 system-ui;resize:vertical}
+      #ammi-note small {display:block;color:#645638;font-size:13px;line-height:1.5}
+      #reader:has(#ammi-memo.open) {padding-bottom:320px}
+      @media print {#ammi-memo{display:none}}
+    `;
+    let memoKey='';
+    const drafts=new Map();
+    function positionMemo(){
+      const v=window.visualViewport;
+      if(!v||box.hidden)return;
+      memo.style.setProperty('--keyboard',Math.max(0,innerHeight-v.height-v.offsetTop)+'px');
+      memo.style.setProperty('--available',Math.max(100,v.height-36)+'px');
+    }
+    function showMemo(open){
+      box.hidden=!open;
+      memo.classList.toggle('open',open);
+      toggle.setAttribute('aria-expanded',String(open));
+      toggle.textContent=open?'접기 ⌄':(note.value?'✎ 내 메모':'✎ 메모');
+      if(open){mode(false);positionMemo()}
+      else note.blur();
+    }
+    toggle.onclick=()=>showMemo(box.hidden);
+    memo.addEventListener('keydown',e=>{
+      if(e.key==='Escape'&&!e.isComposing){showMemo(false);toggle.focus()}
+    });
+    window.visualViewport?.addEventListener('resize',positionMemo);
+    window.visualViewport?.addEventListener('scroll',positionMemo);
+    const privateHint='이 브라우저에만 자동 저장됩니다.';
+    const failedHint='저장할 수 없습니다. 창을 닫기 전에 내용을 복사해 주세요.';
+    function loadMemo(){
+      const date=location.hash.split('/').pop();
+      const title=readingTitle.textContent.trim();
+      const key='ammi.memo.v1:'+date+':'+title;
+      if(memoKey===key)return;
+      memoKey=key;
+      memo.querySelector('strong').textContent=title||'본문 메모';
+      note.value=drafts.get(key)||'';
+      try{
+        if(!drafts.has(key))note.value=localStorage.getItem(key)||'';
+        hint.textContent=drafts.has(key)?failedHint:privateHint;
+      }catch{hint.textContent=failedHint}
+      showMemo(false);
+    }
+    note.addEventListener('input',()=>{
+      try{
+        if(note.value)localStorage.setItem(memoKey,note.value);
+        else localStorage.removeItem(memoKey);
+        drafts.delete(memoKey);
+        hint.textContent='저장됨 · '+privateHint;
+      }catch{drafts.set(memoKey,note.value);hint.textContent=failedHint}
+    });
+    window.addEventListener('hashchange',()=>showMemo(false));
     const pen = document.createElement('button');
     pen.type='button';
     pen.textContent='밑줄 긋기';
@@ -408,6 +478,7 @@ function render(i,c){
     bar.append(done);
     let blocks=[],marks=[],storageKey='',chosen=[];
     function mode(on){
+      if(on)showMemo(false);
       readingBody.classList.toggle('pen-on',on);
       done.hidden=!on;
       pen.setAttribute('aria-pressed',String(on));
@@ -561,6 +632,7 @@ function render(i,c){
       }
       linkSubtitles();
       initPen();
+      loadMemo();
     }
 
     labelReadingSections();

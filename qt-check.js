@@ -649,7 +649,7 @@ function render(i,c){
     larger.onclick=()=>resizeText(1);
     resizeText(0);
     const tip=document.createElement('p');
-    tip.textContent='글을 선택하면 바로 옆에 ‘밑줄 긋기’와 ‘복사’가 나타나요.';
+    tip.textContent='글을 길게 누른 채 드래그하면 ‘밑줄 긋기’와 ‘복사’가 나타나요.';
     tip.style.cssText='font-size:14px;color:#465d80;margin:8px 0 16px;line-height:1.6';
     readingBody.before(tip);
     const actions=document.createElement('div');
@@ -692,7 +692,7 @@ function render(i,c){
       }
     }
     function initPen(){
-      actions.hidden=true; chosen=[]; 
+      resetTouch(); chosen=[]; 
       storageKey='ammi.lines.v1:'+location.hash.split('/').pop()+':'+readingTitle.textContent.trim();
       blocks=Array.from(readingBody.querySelectorAll('p,li,blockquote,pre')).filter(el=>
         !el.closest('aside,form,button,[hidden]')&&!el.querySelector('button,input,textarea,p,li,blockquote,pre')&&el.textContent.trim());
@@ -707,7 +707,7 @@ function render(i,c){
       blocks.forEach((el,i)=>{if(el.querySelector('.ammi-line')||marks.some(m=>m[0]===i))paint(i)});
     }
     function changeLines(parts,erase){
-      actions.hidden=true;
+      resetTouch();
       window.getSelection()?.removeAllRanges();
       for(const [i,a,b] of parts){
         const next=[];
@@ -728,6 +728,112 @@ function render(i,c){
         else localStorage.setItem(storageKey,JSON.stringify(marks.map(([i,a,b])=>[i,a,b,blocks[i].textContent.slice(a,b)])));
       }catch{tip.textContent='이 브라우저에서 밑줄을 저장할 수 없습니다.';alert(tip.textContent)}
     }
+    // Keep iOS text selection out of the system edit menu in reading paragraphs only.
+    let touchRange=null,hold=0,anchor=null;
+    const shade=document.createElement('div');
+    shade.setAttribute('aria-hidden','true');
+    shade.style.cssText='position:fixed;inset:0;pointer-events:none;z-index:6;overflow:hidden';
+    function resetTouch(){
+      clearTimeout(hold);anchor=null;touchRange=null;
+      shade.replaceChildren();actions.hidden=true;
+    }
+    function selectionText(){
+      if(!touchRange)return window.getSelection()?.toString();
+      const fragment=touchRange.cloneContents();
+      fragment.querySelectorAll('br').forEach(el=>el.replaceWith('\n'));
+      fragment.querySelectorAll('p,li,blockquote,pre,h2,h3,h4,h5').forEach(el=>el.after('\n'));
+      return fragment.textContent.replace(/\n+$/,'');
+    }
+    function drawTouch(){
+      if(!touchRange)return;
+      const fragment=document.createDocumentFragment();
+      for(const r of touchRange.getClientRects()){
+        if(!r.width||!r.height||r.bottom<0||r.top>innerHeight)continue;
+        const mark=document.createElement('div');
+        mark.style.cssText='position:absolute;background:#468aff38;border-radius:3px;left:'+r.left+'px;top:'+r.top+'px;width:'+r.width+'px;height:'+r.height+'px';
+        fragment.append(mark);
+      }
+      shade.replaceChildren(fragment);
+    }
+    const appleTouch=/iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+    if(appleTouch){
+      document.body.append(shade);
+      readerStyle.textContent+=`
+        #reading-body [data-pen-block],#reading-body [data-pen-block] *{-webkit-touch-callout:none!important;-webkit-user-select:none!important;user-select:none!important}
+        .ammi-selection{-webkit-touch-callout:none;-webkit-user-select:none}
+      `;
+      function point(x,y){
+        const block=document.elementFromPoint(x,y)?.closest('[data-pen-block]');
+        if(!block||!readingBody.contains(block))return null;
+        const r=document.caretRangeFromPoint?.(x,y);
+        if(r&&r.startContainer.nodeType===3&&block.contains(r.startContainer)&&r.startContainer.length)return r;
+        const walker=document.createTreeWalker(block,NodeFilter.SHOW_TEXT);
+        const probe=document.createRange();
+        let best=null,distance=Infinity;
+        while(walker.nextNode()){
+          const n=walker.currentNode;
+          probe.selectNodeContents(n);
+          const box=probe.getBoundingClientRect();
+          if(y<box.top-12||y>box.bottom+12)continue;
+          for(let j=0;j<n.length;j++){
+            probe.setStart(n,j);probe.setEnd(n,j+1);
+            const b=probe.getBoundingClientRect();
+            const d=Math.abs(y-(b.top+b.bottom)/2)*3+Math.abs(x-(b.left+b.right)/2);
+            if(d<distance){distance=d;best=probe.cloneRange();best.collapse(x<(b.left+b.right)/2)}
+          }
+        }
+        return best;
+      }
+      function begin(x,y){
+        const r=point(x,y);
+        if(!r)return;
+        const n=r.startContainer,t=n.data;
+        let a=Math.min(r.startOffset,t.length-1);
+        if(a>0&&/\s/.test(t[a]))a--;
+        anchor=r.cloneRange();
+        let b=a+1;
+        while(a>0&&!/\s/.test(t[a-1]))a--;
+        while(b<t.length&&!/\s/.test(t[b]))b++;
+        r.setStart(n,a);r.setEnd(n,b);
+        touchRange=r;drawTouch();
+      }
+      document.addEventListener('touchstart',e=>{
+        if(actions.contains(e.target))return;
+        if(touchRange||hold)resetTouch();
+        if(e.touches.length!==1||!readingBody.contains(e.target)||!e.target.closest('[data-pen-block]')||e.target.closest('a,button,textarea,input'))return;
+        const {clientX:x,clientY:y}=e.touches[0];
+        startX=x;startY=y;
+        hold=setTimeout(()=>{hold=0;begin(x,y)},320);
+      },{passive:true});
+      let startX=0,startY=0;
+      readingBody.addEventListener('touchmove',e=>{
+        if(e.touches.length!==1){resetTouch();return}
+        const {clientX:x,clientY:y}=e.touches[0];
+        if(!anchor){
+          if(Math.hypot(x-startX,y-startY)>9){clearTimeout(hold);hold=0}
+          return;
+        }
+        if(e.cancelable)e.preventDefault();
+        const end=point(x,y);
+        if(!end)return;
+        const order=anchor.compareBoundaryPoints(Range.START_TO_START,end);
+        if(!order)return;
+        const [a,b]=order<0?[anchor,end]:[end,anchor];
+        const r=a.cloneRange();r.setEnd(b.startContainer,b.startOffset);
+        touchRange=r;drawTouch();
+      },{passive:false});
+      readingBody.addEventListener('touchend',e=>{
+        clearTimeout(hold);hold=0;
+        if(!anchor)return;
+        if(e.cancelable)e.preventDefault();
+        anchor=null;showRange(touchRange);
+        if(actions.hidden)resetTouch();
+      },{passive:false});
+      readingBody.addEventListener('touchcancel',resetTouch);
+      readingBody.addEventListener('contextmenu',e=>{
+        if(e.target.closest('[data-pen-block]')&&!e.target.closest('a,input,textarea,button'))e.preventDefault();
+      });
+    }
     actions.setAttribute('role','group');
     actions.setAttribute('aria-label','선택한 글');
     function makeAction(label,handler){
@@ -741,30 +847,34 @@ function render(i,c){
     }
     const underline=makeAction('밑줄 긋기',()=>changeLines(chosen,false));
     const copyBtn=makeAction('복사',async()=>{
-      const value=window.getSelection()?.toString();
+      const value=selectionText();
       if(!value)return;
       let ok=false;
       try{await navigator.clipboard.writeText(value);ok=true}
       catch{
-        if(window.getSelection()?.toString()===value){
+        if(touchRange&&selectionText()===value){
+          const temp=document.createElement('textarea');temp.readOnly=true;temp.value=value;temp.style.cssText='position:fixed;top:0;left:0;opacity:0;font-size:16px';document.body.append(temp);
+          try{temp.select();temp.setSelectionRange(0,value.length);ok=document.execCommand('copy')}catch{}finally{temp.remove()}
+        }else if(window.getSelection()?.toString()===value){
           try{ok=document.execCommand('copy')}catch{}
         }
       }
-      if(actions.hidden||window.getSelection()?.toString()!==value)return;
+      if(actions.hidden||selectionText()!==value)return;
       if(ok)copyBtn.textContent='복사됨';
       else alert('기기의 기본 복사 메뉴 또는 Ctrl/Cmd+C를 사용해 주세요.');
       positionActions();
     });
     const erase=makeAction('밑줄 지우기',()=>changeLines(chosen,true));
-    makeAction('×',()=>{actions.hidden=true;window.getSelection()?.removeAllRanges()}).setAttribute('aria-label','닫기');
+    makeAction('×',()=>{resetTouch();window.getSelection()?.removeAllRanges()}).setAttribute('aria-label','닫기');
     function positionActions(){
       if(actions.hidden)return;
       const sel=window.getSelection();
-      if(!sel?.rangeCount||sel.isCollapsed){actions.hidden=true;return}
+      if(!touchRange&&(!sel?.rangeCount||sel.isCollapsed)){actions.hidden=true;return}
+      drawTouch();
       const v=window.visualViewport;
       const x=v?.offsetLeft||0,y=v?.offsetTop||0;
       const w=v?.width||innerWidth,h=v?.height||innerHeight;
-      const rects=Array.from(sel.getRangeAt(0).getClientRects()).filter(r=>r.width>0&&r.height>0&&r.bottom>y&&r.top<y+h&&r.right>x&&r.left<x+w);
+      const rects=Array.from((touchRange||sel.getRangeAt(0)).getClientRects()).filter(r=>r.width>0&&r.height>0&&r.bottom>y&&r.top<y+h&&r.right>x&&r.left<x+w);
       actions.style.visibility=rects.length?'visible':'hidden';
       if(!rects.length)return;
       actions.style.maxWidth=Math.max(1,w-16)+'px';
@@ -788,10 +898,13 @@ function render(i,c){
     window.visualViewport?.addEventListener('resize',followSelection);
     window.visualViewport?.addEventListener('scroll',followSelection);
     document.addEventListener('selectionchange',()=>{
+      if(touchRange)return;
       const sel=window.getSelection();
       actions.hidden=true;
       if(!sel?.rangeCount||sel.isCollapsed||!readingBody.contains(sel.anchorNode)||!readingBody.contains(sel.focusNode))return;
-      const r=sel.getRangeAt(0);
+      showRange(sel.getRangeAt(0));
+    });
+    function showRange(r){
       chosen=[];
       blocks.forEach((el,i)=>{
         if(!r.intersectsNode(el))return;
@@ -810,8 +923,8 @@ function render(i,c){
       underline.hidden=chosen.every(([i,a,b])=>marks.some(([j,x,y])=>i===j&&x<=a&&y>=b));
       actions.hidden=false;
       positionActions();
-    });
-    window.addEventListener('hashchange',()=>{actions.hidden=true;chosen=[]});
+    }
+    window.addEventListener('hashchange',()=>{resetTouch();chosen=[]});
     function labelReadingSections() {
       const children = Array.from(readingBody.children);
       const headings = children.filter(node => /^H[2-5]$/.test(node.tagName));

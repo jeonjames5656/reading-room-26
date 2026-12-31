@@ -399,7 +399,8 @@ function render(i,c){
  g.fillStyle=fg;g.textAlign='left';let y=(top+bottom-lh*out.length)/2+sz;
  out.forEach((l,j)=>g.fillText(l,84,y+j*lh))
  }
- if(i===3){block(data.question,265,h*.55,66,800);label('한 줄 기도',85,h*.55+50,34,accent);block(data.prayer,h*.55+65,h-275,49,600)}
+ if(i===3&&!data.prayer){block(data.qs.map((q,j)=>(j+1)+'. '+q).join('\n\n'),245,h-165,57,700)}
+ else if(i===3){block(data.question,265,h*.55,66,800);label('한 줄 기도',85,h*.55+50,34,accent);block(data.prayer,h*.55+65,h-275,49,600)}
  else {block([data.cover,data.verse||data.flow[1]||'',data.thought][i],265,h-370,[105,70,58][i],i===0?850:650);label(i===1?data.ref:data.range,85,h-310,38,accent)}
  if(!photo){g.fillStyle=dark?ink:paper;g.fillRect(0,h-90,1080,90)}
  label($('brand').value,82,h-44,30,fg,'left',380);label($('url').value.replace(/^https?:\/\//,''),997,h-44,24,fg,'right',505);

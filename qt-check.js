@@ -365,7 +365,9 @@ function parse(d){
  const num=+m[1];if(num===1&&prev>=1)chapter=+chapter+1;prev=num;
  verses.push({text:m[2],ref:chapter?book+' '+chapter+':'+num:d.passage});
  }}
- return {date:d.label.replace(/\s*큐티$/,''),range:d.passage,cover:d.theme||d.passage,verse:verses[0]?.text||'',ref:verses[0]?.ref||d.passage,topic:'10초 묵상',thought:flow[0]||'',question:qs[0]||'',prayer,verses,flow,qs,photos:[],edited:false}
+ const card=d.reflectionCard;
+ const selected=verses.find(v=>v.ref===card?.ref) || verses[0];
+ return {date:d.label.replace(/\s*큐티$/,''),range:d.passage,cover:d.theme||d.passage,verse:selected?.text||'',ref:selected?.ref||d.passage,topic:'말씀 앞에 잠시 머물며',thought:card?.thought||flow[0]||'',question:card?.question||qs[0]||'',prayer:card?.prayer||prayer,verses,flow,qs,photos:[],edited:false}
 }
 
 
@@ -383,7 +385,7 @@ function render(i,c){
  }
  label('청소년 암미큐티',82,104,36);label('0'+(i+1)+'   /   04',995,104,30,fg,'right');
  g.fillStyle=fg;g.fillRect(84,142,912,2);
- const section=[data.date+'   ·   오늘의 말씀',data.verse?'오늘의 한 절':'말씀의 흐름',data.topic,'오늘의 질문'][i];
+ const section=[data.date+'   ·   오늘의 말씀',data.verse?'오늘의 한 절':'말씀의 흐름',data.topic,data.prayer?'내 마음을 돌아보며':'오늘의 질문'][i];
  label(section,85,232,39,accent);
  let invalid='';
  function block(s,top,bottom,start,weight){
@@ -400,7 +402,7 @@ function render(i,c){
  out.forEach((l,j)=>g.fillText(l,84,y+j*lh))
  }
  if(i===3&&!data.prayer){block(data.qs.map((q,j)=>(j+1)+'. '+q).join('\n\n'),245,h-165,57,700)}
- else if(i===3){block(data.question,265,h*.55,66,800);label('한 줄 기도',85,h*.55+50,34,accent);block(data.prayer,h*.55+65,h-275,49,600)}
+ else if(i===3){block(data.question,265,h*.51,66,800);label('오늘의 기도',85,h*.51+50,34,accent);block(data.prayer,h*.51+65,h-310,49,600)}
  else {block([data.cover,data.verse||data.flow[1]||'',data.thought][i],265,h-370,[105,70,58][i],i===0?850:650);label(i===1?data.ref:data.range,85,h-310,38,accent)}
  if(!photo){g.fillStyle=dark?ink:paper;g.fillRect(0,h-90,1080,90)}
  label($('brand').value,82,h-44,30,fg,'left',380);label($('url').value.replace(/^https?:\/\//,''),997,h-44,24,fg,'right',505);
